@@ -129,7 +129,13 @@ import { useThreadWorkspaceRevision, useWorkspaceVisit } from "~/hooks/useWorksp
 import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { loadVscodeLayout } from "~/vscodeLayout";
-import { EMPTY_CHAT_PANE_LAYOUT, openChatTab, openPaneWindow } from "~/chatPaneLayout.logic";
+import {
+  EMPTY_CHAT_PANE_LAYOUT,
+  openBesideChat,
+  openChatTab,
+  openPaneWindow,
+} from "~/chatPaneLayout.logic";
+import { columnTabId } from "~/pageColumn.logic";
 import { startPaneWindows } from "~/paneWindows";
 import { useChatPaneStore } from "~/chatPaneStore";
 import { useClosedViewStore } from "~/closedViewStore";
@@ -3062,17 +3068,18 @@ const editorIn = (doc: Document) =>
 const use = (win: Window) =>
   act(() => void win.dispatchEvent(new (win as unknown as typeof window).Event("focus")));
 /** A session open in the main window, and a workspace of its project that is still closed. */
-async function openAppWithWorkspace() {
+async function openAppWithWorkspace(
+  shared = threadWithHistory("space-shared", 2),
+  other: FakeThread = threadWithHistory("space-other", 1),
+  opens?: "chat",
+) {
   const styles = appStyles();
-  const [shared, other] = [
-    threadWithHistory("space-shared", 2),
-    threadWithHistory("space-other", 1),
-  ];
   const { app, threadRef } = await openAppWithTools(
     shared,
     `/${ENVIRONMENT_ID}/${shared.id}`,
     1120,
     [other],
+    opens,
   );
   await vi.waitFor(() => expect(shownGroups()).toEqual([`*[Thread ${shared.id}]`]), FIRST_DRAW);
   // The app reads its saved workspaces at start; a missing one closes no window before that.
@@ -3103,6 +3110,67 @@ async function openAppWithWorkspace() {
     },
   };
 }
+
+it("takes a side chat and its file out of a window of their own back to the chat of their workspace", async () => {
+  const parent = threadWithHistory("space-parent", 1);
+  const side = { ...threadWithHistory("space-side", 1), sideChatOf: parent.id };
+  await using space = await openAppWithWorkspace(parent, side, "chat");
+  const view = await space.openWindow();
+  await clickRow(view.document, parent);
+  await vi.waitFor(
+    () => expect(shownGroups(view.document)).toEqual([`*[Thread ${parent.id}]`]),
+    FIRST_DRAW,
+  );
+  const home = useChatPaneStore.getState().windows[0]!.id;
+  const sideTab = { kind: "server", threadRef: scopeThreadRef(ENVIRONMENT_ID, side.id) } as const;
+  const file = {
+    kind: "tool",
+    threadRef: sideTab.threadRef,
+    surfaceId: "file:src/side.ts",
+  } as const;
+  await act(() => {
+    useRightPanelStore.getState().openFile(sideTab.threadRef, "src/side.ts");
+    useChatPaneStore.setState((state) => {
+      const opened = openPaneWindow({ ...state, pageColumns: {} }, sideTab, null, home);
+      return openBesideChat(
+        opened,
+        { chat: sideTab, threadRef: sideTab.threadRef },
+        file,
+        opened.windows.at(-1)!.id,
+        { mode: "pinned" },
+      );
+    });
+  });
+  const own = await vi.waitFor(() => {
+    const popout = useThreadPopoutStore.getState().popouts.at(-1)!.window;
+    expect(shownGroups(popout.document)).toEqual([`*[Thread ${side.id}]`]);
+    return popout;
+  }, FIRST_DRAW);
+  const tab = own.document.querySelector<HTMLElement>('[data-chat-pane-tab-bar] [role="tab"]')!;
+  const press = { bubbles: true, cancelable: true, button: 2 };
+  await act(() => {
+    tab.dispatchEvent(new PointerEvent("pointerdown", { ...press, pointerType: "mouse" }));
+    tab.dispatchEvent(new MouseEvent("contextmenu", press));
+  });
+  const back = await vi.waitFor(() => {
+    const items = own.document.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const item = [...items].find(({ textContent }) => textContent.includes("Back to its chat"));
+    expect(item).toBeDefined();
+    return item!;
+  });
+  await act(() => back.click());
+  await vi.waitFor(() => {
+    const { windows, pageColumns } = useChatPaneStore.getState();
+    expect(windows.map(({ id }) => id)).toEqual([home]);
+    expect(
+      Object.entries(pageColumns!).map(([key, { pages }]) => [
+        key.split(" ")[0],
+        pages.map(columnTabId),
+      ]),
+    ).toEqual([[space.id, [`side-chat:${side.id}`, expect.stringMatching(/file:src\/side\.ts/)]]]);
+  });
+  expect(shownGroups()).toEqual([`*[Thread ${parent.id}]`]);
+});
 
 it("shows one thread in the main window and in a workspace, each with its own list and tabs", async () => {
   await using space = await openAppWithWorkspace();

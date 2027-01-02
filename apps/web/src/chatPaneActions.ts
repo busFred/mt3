@@ -43,6 +43,7 @@ import {
   openChatTab,
   openPaneTab,
   openBesideChat,
+  openPageBesideChat,
   openPaneWindow,
   openSideChatTab,
   openWorkspaceWindows,
@@ -69,6 +70,7 @@ import {
   showBesideChat,
   shrinkPaneTab,
   splitChatPane,
+  standingWindow,
   takeOutOfColumn,
   toolColumnTab,
   toggleExpandedChatPane,
@@ -122,7 +124,6 @@ import {
   keepColumnPage,
   keepColumnTabs,
   markColumnTool,
-  openColumnPage,
   type PageColumn,
   setColumnBehind,
   shownSideTab,
@@ -618,7 +619,14 @@ export function openUpdatePageInChat(
     mode = "kept",
     windowId: from = paneWindowInUse(),
     index,
-  }: { readonly mode?: FileTabMode; readonly windowId?: number; readonly index?: number } = {},
+    dragged,
+  }: {
+    readonly mode?: FileTabMode;
+    readonly windowId?: number;
+    readonly index?: number | undefined;
+    /** The window it was dragged out of, whose workspace it leaves. */
+    readonly dragged?: number | undefined;
+  } = {},
 ) {
   if (!mainRouter) return;
   const chat: PaneTab = { kind: "server", threadRef };
@@ -634,31 +642,22 @@ export function openUpdatePageInChat(
   }
   const own = updatePageTab(threadRef, page.id);
   const surface = readToolSurface(own);
-  let hadTab = false;
-  updatePaneLayouts(() => {
-    const layouts = currentPaneLayouts();
-    const space = paneWindowSpace(layouts, windowId);
-    const windowIds = paneTabWindows(layouts, own).filter(
-      (id) => paneWindowSpace(layouts, id) === space,
-    );
-    hadTab = windowIds.length > 0;
-    return setChatPages(
-      closePaneTabIn(layouts, own, windowIds),
-      windowId,
-      threadRef,
-      openColumnPage(readChatPages(layouts, windowId, threadRef), page, {
-        preview: mode === "preview" && !hadTab,
-        ...(index === undefined ? {} : { index }),
-      }),
-    );
+  const before = currentPaneLayouts();
+  const next = openPageBesideChat(before, threadRef, page, windowId, {
+    preview: mode === "preview",
+    index,
+    from: dragged,
   });
+  const hadTab = paneTabWindows(next, own).length < paneTabWindows(before, own).length;
+  updatePaneLayouts(() => next);
   if (hadTab && surface !== null) {
     useRightPanelStore.getState().closeSurface(threadRef, surface.id);
     // It did not close, so nothing is there to open again.
     if (surface.kind === "update-page")
       useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef, surface });
   }
-  void showPaneTab(mainRouter, chat, { windowId, takeFocus: windowId !== from });
+  const shownIn = standingWindow(next, before, windowId);
+  void showPaneTab(mainRouter, chat, { windowId: shownIn, takeFocus: shownIn !== from });
 }
 
 /** Changes the tabs beside a chat; null closes the column. */
@@ -859,8 +858,6 @@ export function dropColumnPage(tab: PaneTab, from: number, drop: ChatPaneDrop) {
   }
   if (isChatTab(tab)) {
     dropChatPaneTab(tab, drop, from);
-    // Another space can have it too, which leaves the column as it is.
-    closeSideChatIn(tab, from);
     return;
   }
   keepChatPaneTab(tab, from);
@@ -911,10 +908,15 @@ export function columnChatOf(tab: PaneTab): ScopedThreadRef | null {
   return isChatGone(chat) ? null : threadRef;
 }
 
-/** Puts a dragged tab back beside its chat, before the tab at `index`. */
-export function dropPageInChat(tab: PaneTab, windowId: number, index: number | undefined) {
+/** Puts a tab dragged out of the window `dragged` beside its chat, before the tab at `index`. */
+export function dropPageInChat(
+  tab: PaneTab,
+  windowId: number,
+  index: number | undefined,
+  dragged: number,
+) {
   if (isChatTab(tab)) {
-    if (tab.kind === "server") openSideChatInChat(tab.threadRef, { windowId, index });
+    if (tab.kind === "server") openSideChatInChat(tab.threadRef, { windowId, index, dragged });
     return;
   }
   const { threadRef } = tab;
@@ -922,9 +924,8 @@ export function dropPageInChat(tab: PaneTab, windowId: number, index: number | u
   const page =
     surface?.kind === "update-page"
       ? { id: surface.pageId, name: surface.name }
-      : findColumnPage(tab, windowId);
-  if (page)
-    openUpdatePageInChat(threadRef, page, { windowId, ...(index === undefined ? {} : { index }) });
+      : findColumnPage(tab, dragged);
+  if (page) openUpdatePageInChat(threadRef, page, { windowId, index, dragged });
   else if (surface) openToolInChat(tab, { windowId, index });
 }
 
@@ -945,34 +946,39 @@ export function openToolInChat(
   }
   keepChatPaneTab(tab);
   updatePaneLayouts(() =>
-    openBesideChat(currentPaneLayouts(), beside, tab, windowId, {
-      mode: "pinned",
-      ...(index === undefined ? {} : { index }),
-    }),
+    openBesideChat(currentPaneLayouts(), beside, tab, windowId, { mode: "pinned", index }),
   );
   void showPaneTab(mainRouter, tab, { windowId, takeFocus: windowId !== from });
 }
 
-/** Puts a side chat beside its chat, out of the tab it has in that space. */
+/** Puts a side chat beside its chat, out of the tab it has in that space or was dragged from. */
 export function openSideChatInChat(
   threadRef: ScopedThreadRef,
   {
     windowId: from = paneWindowInUse(),
     index,
-  }: { readonly windowId?: number; readonly index?: number | undefined } = {},
+    dragged = from,
+  }: {
+    readonly windowId?: number;
+    readonly index?: number | undefined;
+    readonly dragged?: number;
+  } = {},
 ) {
   const tab = { kind: "server", threadRef } as const;
   const parent = sideChatParent(tab);
   if (!mainRouter || !parent) return;
-  leaveSidePages(threadRef, from);
-  const { layout } = currentPaneLayouts();
+  leaveSidePages(threadRef, dragged);
+  const before = currentPaneLayouts();
+  const { layout } = before;
   updatePaneLayouts(() =>
-    openBesideChat(currentPaneLayouts(), { chat: parent, threadRef: parent.threadRef }, tab, from, {
+    openBesideChat(before, { chat: parent, threadRef: parent.threadRef }, tab, from, {
       mode: "pinned",
-      ...(index === undefined ? {} : { index }),
+      index,
+      from: dragged,
     }),
   );
-  const windowId = findTabPlace(currentPaneLayouts(), tab, from) ?? from;
+  const standing = standingWindow(currentPaneLayouts(), before, from);
+  const windowId = findTabPlace(currentPaneLayouts(), tab, standing) ?? standing;
   void showPaneTab(mainRouter, tab, { windowId, takeFocus: windowId !== from });
   if (windowId !== MAIN_PANE_WINDOW && currentPaneLayouts().layout !== layout)
     void followPaneFocus(mainRouter, { replace: true });

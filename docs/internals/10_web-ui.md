@@ -358,6 +358,9 @@ layout, by space and chat, and not tabs of a group.
   places count: a workspace that comes back leaves a tool where it opened meanwhile.
 - A side chat's tools are where it is: `keepChatPages` moves them between its own column and its parent's
   (`gatherSideChatTools`). Its update pages cannot stand there, so `leaveSidePages` makes them tabs first.
+- Columns are by space, so a move inside one leaves them alone. Over its edge `carryColumn` takes along what
+  stands beside a chat, before any window closes: one that is gone belongs to no space. What needs the window after
+  the move asks `standingWindow`.
 - Whether a tool is a preview is told by its surface alone. The `preview` field in the column only repeats it,
   and `settleTools` repeats it again for what was closed meanwhile. `previewId` is for pages and side chats. Keep
   a tab with `keepChatPaneTab`, wherever it stands.

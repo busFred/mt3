@@ -459,7 +459,7 @@ function tabDrag(source: Window, target: PaneTab, origin: DragOrigin) {
     } else if (drop && "terminalBar" in drop && isTerminalTab(target))
       layout?.moveTerminalToBar(target, drop.terminalBar);
     else if (drop && "chatPages" in drop && drop.chatPages !== "stays")
-      layout?.dropPageInChat(target, paneWindowIdOf(point.view), drop.chatPages.index);
+      layout?.dropPageInChat(target, paneWindowIdOf(point.view), drop.chatPages.index, from);
     return true;
   };
   const moveToNewWindow = (at: Point) => {
