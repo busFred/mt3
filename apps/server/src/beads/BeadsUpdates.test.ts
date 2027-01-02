@@ -32,6 +32,7 @@ import * as BdCli from "./BdCli.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
+import * as PrivateRepositories from "./PrivateRepositories.ts";
 
 const platform = HostProcess.Platform.defaultValue();
 const isWindows = platform === "win32";
@@ -162,6 +163,10 @@ const makeMachine = Effect.fn(function* (
         releases(release, asked),
         ServerSettings.ServerSettingsService.layerTest(),
         ProcessRunner.layer,
+        Layer.succeed(PrivateRepositories.PrivateRepositories, {
+          check: () => Effect.void,
+          make: Effect.succeed,
+        }),
         ServerEnvironment.layerIdentity,
         RepositoryIdentityResolver.layer.pipe(Layer.provide(ProcessRunner.layer)),
         Layer.merge(ProjectStore.layer, layerProjections).pipe(
