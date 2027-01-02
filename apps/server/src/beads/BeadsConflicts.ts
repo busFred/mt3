@@ -2,10 +2,10 @@
 import type { BeadsConflict, BeadsError, BeadsSettleInput } from "@t3tools/contracts/beads";
 import type { BookRecord } from "@t3tools/shared/beadsBooks";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { notBuilt } from "./parts.ts";
+import * as BeadsGit from "./BeadsGit.ts";
 
 export class BeadsConflicts extends Context.Service<
   BeadsConflicts,
@@ -22,7 +22,17 @@ export class BeadsConflicts extends Context.Service<
   }
 >()("t3/beads/BeadsConflicts") {}
 
-export const layer = Layer.succeed(
-  BeadsConflicts,
-  BeadsConflicts.of({ list: notBuilt, settle: notBuilt }),
-);
+const make = Effect.gen(function* () {
+  const git = yield* BeadsGit.BeadsGit;
+  return BeadsConflicts.of({
+    list: Effect.fn("BeadsConflicts.list")((book) => git.conflicts(book.id)),
+    settle: Effect.fn("BeadsConflicts.settle")(function* (book, folder, answer) {
+      const left = yield* git.answer(book.id, answer);
+      if (left > 0 || book.send === "hand") return;
+      // The answer is kept, and a book that cannot be sent says why itself.
+      yield* git.sync(book, folder, BeadsGit.quiet).pipe(Effect.ignore);
+    }),
+  });
+});
+
+export const layer = Layer.effect(BeadsConflicts, make);
