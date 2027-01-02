@@ -68,6 +68,7 @@ import {
   BeadsVersions,
   BeadsVersionsInput,
 } from "./beads.ts";
+import { BeadsWorkChange, BeadsWorkInput } from "./beadsWork.ts";
 import {
   AgentMcpServers,
   AgentToolsList,
@@ -792,6 +793,7 @@ export const WS_METHODS = {
   beadsServerState: "beads.serverState",
   beadsVersions: "beads.versions",
   beadsTold: "beads.told",
+  beadsWork: "beads.work",
   beadsSetUp: "beads.setUp",
   beadsTakeOver: "beads.takeOver",
   beadsConnect: "beads.connect",
@@ -1394,6 +1396,13 @@ const WsBeadsToldRpc = Rpc.make(WS_METHODS.beadsTold, {
   payload: BeadsToldInput,
   success: BeadsTold,
   error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+});
+
+const WsBeadsWorkRpc = Rpc.make(WS_METHODS.beadsWork, {
+  payload: BeadsWorkInput,
+  success: BeadsWorkChange,
+  error: Schema.Union([BeadsError, EnvironmentAuthorizationError]),
+  stream: true,
 });
 
 const WsBeadsSetUpRpc = Rpc.make(WS_METHODS.beadsSetUp, {
@@ -3459,6 +3468,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBeadsServerStateRpc,
   WsBeadsVersionsRpc,
   WsBeadsToldRpc,
+  WsBeadsWorkRpc,
   WsBeadsSetUpRpc,
   WsBeadsTakeOverRpc,
   WsBeadsConnectRpc,

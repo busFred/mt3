@@ -404,6 +404,7 @@ import * as BeadsMove from "./beads/BeadsMove.ts";
 import * as BeadsServers from "./beads/BeadsServers.ts";
 import * as BeadsTold from "./beads/BeadsTold.ts";
 import * as BeadsUpdates from "./beads/BeadsUpdates.ts";
+import * as BeadsWork from "./beads/BeadsWork.ts";
 import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as PeerSettingsSecretCopy from "./peer/PeerSettingsSecretCopy.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
@@ -3575,6 +3576,7 @@ const layerWsRpc = (
         const beadsServers = yield* BeadsServers.BeadsServers;
         const beadsTold = yield* BeadsTold.BeadsTold;
         const beadsUpdates = yield* BeadsUpdates.BeadsUpdates;
+        const beadsWork = yield* BeadsWork.BeadsWork;
         const pluginUpdate = yield* PluginUpdate.PluginUpdate;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
@@ -4579,6 +4581,7 @@ const layerWsRpc = (
               Effect.flatMap(beadsTold.text),
               Effect.map((text) => ({ text })),
             ),
+          [WS_METHODS.beadsWork]: (input) => beadsWork.watch(input),
           [WS_METHODS.beadsSetUp]: (input) =>
             beads.progress((report) => beads.setUp(input, report)),
           [WS_METHODS.beadsTakeOver]: (input) => beads.takeOver(input),

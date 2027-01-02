@@ -2943,6 +2943,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  /** The thread whose agent started this one as a thread of its own. Absent from older servers. */
+  launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   latestRunId: Schema.NullOr(RunId),
@@ -3045,6 +3047,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   historyOrigin: OrchestrationV2ThreadShell.fields.historyOrigin,
   linkOrigin: OrchestrationV2ThreadShell.fields.linkOrigin,
   delegatedFrom: OrchestrationV2ThreadShell.fields.delegatedFrom,
+  launchedFrom: OrchestrationV2ThreadShell.fields.launchedFrom,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),

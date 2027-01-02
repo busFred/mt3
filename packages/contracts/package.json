@@ -12,6 +12,7 @@
     "./agentFiles": "./src/agentFiles.ts",
     "./skillSync": "./src/skillSync.ts",
     "./beads": "./src/beads.ts",
+    "./beadsWork": "./src/beadsWork.ts",
     "./agentSessions": "./src/agentSessions.ts",
     "./agentTools": "./src/agentTools.ts",
     "./applicationEvent": "./src/applicationEvent.ts",

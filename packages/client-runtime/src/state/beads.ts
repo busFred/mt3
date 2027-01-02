@@ -1,4 +1,10 @@
 import type { BeadsProgress, BeadsStep } from "@t3tools/contracts/beads";
+import {
+  type BeadsWorkChange,
+  type BeadsWorkEntry,
+  beadsWorkKey,
+  type BeadsWorkSession,
+} from "@t3tools/contracts/beadsWork";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,6 +34,21 @@ export class BeadsActionLostError extends Schema.TaggedError<BeadsActionLostErro
   override get message(): string {
     return "The machine did not say how it ended. Look at the notes before you try again.";
   }
+}
+
+/** What one machine's notes say about the sessions of a Status page. */
+export interface BeadsWork {
+  readonly entries: ReadonlyMap<string, BeadsWorkEntry>;
+  readonly sessions: ReadonlyArray<BeadsWorkSession>;
+  readonly problem: string | null;
+}
+const NO_WORK: BeadsWork = { entries: new Map(), sessions: [], problem: null };
+
+function applyWorkChange(work: BeadsWork, change: BeadsWorkChange): BeadsWork {
+  const entries = new Map(work.entries);
+  for (const key of change.gone) entries.delete(key);
+  for (const entry of change.entries) entries.set(beadsWorkKey(entry), entry);
+  return { entries, sessions: change.sessions ?? work.sessions, problem: change.problem };
 }
 
 /** One machine's `beads.*`. A long action calls `onStep` with what the machine does right now. */
@@ -68,6 +89,22 @@ export function createBeadsEnvironmentAtoms<R, E>(
   });
   return {
     overview,
+    work: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:beads:work",
+      tag: WS_METHODS.beadsWork,
+      // The machine reads the notes again and again while anybody listens.
+      idleTtlMs: 5_000,
+      transform: (events) =>
+        events.pipe(
+          Stream.mapAccum(
+            () => NO_WORK,
+            (work, change) => {
+              const next = applyWorkChange(work, change);
+              return [next, [next]];
+            },
+          ),
+        ),
+    }),
     conflicts: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:beads:conflicts",
       tag: WS_METHODS.beadsConflicts,

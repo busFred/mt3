@@ -79,6 +79,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.sessionDraftsSubscribe
   | typeof WS_METHODS.sessionUpdatesSubscribe
   | typeof WS_METHODS.beadsSubscribe
+  | typeof WS_METHODS.beadsWork
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport

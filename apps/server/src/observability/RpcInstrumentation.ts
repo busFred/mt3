@@ -68,6 +68,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.beadsServerState]: "beads",
   [WS_METHODS.beadsVersions]: "beads",
   [WS_METHODS.beadsTold]: "beads",
+  [WS_METHODS.beadsWork]: "beads",
   [WS_METHODS.beadsSetUp]: "beads",
   [WS_METHODS.beadsTakeOver]: "beads",
   [WS_METHODS.beadsConnect]: "beads",
