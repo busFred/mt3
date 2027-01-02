@@ -13,8 +13,9 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
   Of several workspaces, one the session was added to itself comes first, then the lower id.
 - **A book's id is made of its owner.** Two computers that set up notes for one project while apart mean the
   same book, and the newer entry wins. The other list stays on its disk and shows under "Found".
-- **The app writes the entries, each machine only does its own part.** So no machine makes another run
-  something, and an action that broke off leaves a list without an entry, which is found and can be taken over.
+- **The app writes the entries, each machine only does its own part.** An action that broke off leaves a list
+  without an entry, which is found and can be taken over. One machine asks another only for what needs the main key
+  of a server, and only during a move (`BeadsKeeper`).
 - **The entries give power** (`isPowerEntry`): agents write where they point. An app passes one on only if it was
   chosen there, and a server takes one only over a link with full access.
 - **A key is in no entry, answer, error, log or command line.** `bd` reads it from `.beads/.env`.
@@ -90,7 +91,7 @@ Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a re
 - It listens on the private network's address or on this machine only. Not finding the address is an error, never a
   reason to listen on more. At least Dolt 2.8.3, older ones can hang at the start on Windows (dolthub/dolt#12890).
 - **One login for each book, for its own database.** Names have no `_`, which stands for any letter in a grant.
-- **The main key stays on the keeper**, the machine the server's entry names. Nothing that needs it works elsewhere.
+- **The main key stays on the keeper**, the machine the server's entry names. What needs it is asked of that one.
 - **A book's key goes only to the user's own machines that take part in it**, over a proven link with full access.
   Agents there run as the user and can read the same file here, so those machines learn nothing new. An app or an
   agent has no use for it. Any other link could be somebody else's machine, and a key that was given cannot be
@@ -135,6 +136,21 @@ further would read whole disks each time the page opens. Names of hidden and bui
 - **The same commit on both sides is the whole history**, as Dolt names a commit by everything before it. Entries
   that Dolt keeps out of commits are in `bd export --all`, which is compared too.
 - `bd backup init` replaces the backup a list has, so it runs on a copy of the held list.
+- **The machine with the notes moves them, and asks the server's keeper itself over their link.** The app asks only
+  that machine. A copy goes there and back in pieces over the same link as a key, never through T3 Connect.
+- **On a server `MIGRATION-FREEZE` stops only the machine it lies on.** All others are stopped by a rule in Dolt's own
+  `dolt_branch_control`, which holds for every login and through a restart, and lets them read. A change already
+  under way could still be saved after it, so connections from before are waited for and then ended.
+- **A held database lets go by itself.** The keeper notes until when, ten minutes each time it hears of the move, and
+  the move ends if it was let go in between. So neither of the two can leave a book that nobody writes to.
+- `DOLT_BACKUP` wants the right to write, so the main login gets it back for the copy alone (`letMainCopy`). The
+  daily copies need that too for notes that were moved away, whose rule stays for good.
+- **Dolt reads and writes a backup in files itself**, so the keeper has to be on the computer of the server. For one
+  on another computer there is no way in or out with the history, and the page says so.
+- **A database that a move made goes away again only until an app was told of it.** Another machine may use it from then
+  on. A repository is never deleted; the message names it, as it takes no other book afterwards.
+- Nothing goes straight from one machine to another: a book is asked of a machine that has it, and the new place is
+  noted on the one that was asked.
 - **Another machine still has the old list.** It goes aside there, and what that machine had not sent is brought
   over once the new place is connected.
 
