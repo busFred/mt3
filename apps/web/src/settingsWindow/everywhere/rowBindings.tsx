@@ -512,6 +512,19 @@ export const ROW_BINDINGS: Readonly<Partial<Record<SettingId, RowBinding>>> = {
   },
 
   "ghq-clone-layout": { setting: "ghqCloneLayout", kind: SWITCH },
+  "beads-new-projects": {
+    setting: "beadsNewProjects",
+    kind: choice(["ask", msg("Ask me")], ["never", msg("None")]),
+  },
+  "beads-gone-notes": {
+    setting: "beadsGoneNotes",
+    kind: choice(
+      ["ask", msg("Ask me")],
+      ["give", msg("Give to the projects")],
+      ["keep", msg("Keep, only to read")],
+    ),
+  },
+  "beads-look-for-updates": { setting: "beadsLookForUpdates", kind: SWITCH },
   "automatic-pull": { setting: "defaultAutoPull", kind: SWITCH },
   "git-fetch-interval": {
     setting: "automaticGitFetchInterval",

@@ -4,6 +4,7 @@ import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 import { ABOUT_GROUP } from "./registry/about";
 import { ADVANCED_GROUP } from "./registry/advanced";
 import { AGENTS_GROUP } from "./registry/agents";
+import { BEADS_GROUP } from "./registry/beads";
 import { GIT_GROUP } from "./registry/git";
 import { KEYBOARD_GROUP } from "./registry/keyboard";
 import { LOOK_GROUP } from "./registry/look";
@@ -25,6 +26,7 @@ const GROUPS = [
   AGENTS_GROUP,
   GIT_GROUP,
   MACHINES_GROUP,
+  BEADS_GROUP,
   VOICE_GROUP,
   ADVANCED_GROUP,
   UPDATES_GROUP,
