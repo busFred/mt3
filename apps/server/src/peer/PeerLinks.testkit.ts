@@ -30,7 +30,9 @@ import * as ServerHttp from "../http.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as BeadsKeys from "../beads/BeadsKeys.ts";
 import * as PeerHttp from "./http.ts";
+import * as PeerBeadsKeys from "./PeerBeadsKeys.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -96,6 +98,9 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     const linkBack = yield* Ref.make(Option.none<PeerLink>());
     const tunnelHostname = yield* Ref.make<string | undefined>(undefined);
     const unanswered = yield* Queue.unbounded<void>();
+    const beadsKeys = yield* Ref.make<
+      ReadonlyArray<Parameters<BeadsKeys.BeadsKeys["Service"]["receive"]>>
+    >([]);
     const wake = yield* Deferred.make<void>();
     const layerEnvironment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
       getEnvironmentId: Ref.get(descriptor).pipe(Effect.map((current) => current.environmentId)),
@@ -135,6 +140,15 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
           })),
         ),
     });
+    const layerBeadsKeys = Layer.mock(BeadsKeys.BeadsKeys)({
+      keeperFolder: () => "",
+      receive: (...sent) =>
+        Ref.update(beadsKeys, (before) => [...before, sent]).pipe(
+          Effect.as({
+            outcome: sent[1].kind === "give" && sent[1].key === undefined ? "ready" : "done",
+          } as const),
+        ),
+    });
     const changes = yield* Layer.build(EverywhereSync.layerChanges);
     const layerLinkBack = Layer.mock(PeerLinks.PeerLinks)({ get: () => Ref.get(linkBack) });
     const layerRoutes = Layer.mergeAll(
@@ -148,6 +162,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
           PeerHttp.layer.pipe(
             Layer.provide(PeerClientPairing.layerIssuer),
             Layer.provide(PeerSettingsSecretCopy.layerReceiver),
+            Layer.provide(PeerBeadsKeys.layerReceiver.pipe(Layer.provide(layerBeadsKeys))),
             Layer.provide(Layer.succeedContext(changes)),
             Layer.provide(layerLinkBack),
           ),
@@ -190,6 +205,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       probes,
       /** What it hears from its other machines. */
       changes: Context.get(changes, EverywhereSync.EverywhereChanges),
+      /** What it let through about keys of books, and from which machine. */
+      beadsKeys,
       /** Its own link to whoever asks, as it has it stored. */
       linkBack,
       /** While set, its descriptor never answers, as a machine that is asleep. */

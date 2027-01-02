@@ -344,6 +344,9 @@ function startMainWindowServices(router: AppRouter): void {
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startWorkspacePinCopy();
+  void import("./settingsWindow/beads/connectMissing").then(({ startConnectingMissing }) =>
+    startConnectingMissing(),
+  );
   startNoticeWatch();
   registerMenuAction("update.install", () => void installDownloadedUpdate());
   if (window.desktopBridge?.setTrayMark)

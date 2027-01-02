@@ -11,6 +11,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as PeerBeadsKeys from "./PeerBeadsKeys.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EverywhereSync from "./EverywhereSync.ts";
@@ -34,6 +35,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
+    const beadsKeys = yield* PeerBeadsKeys.PeerBeadsKeyReceiver;
     const secretReceiver = yield* PeerSettingsSecretCopy.PeerSettingsSecretReceiver;
 
     /** The link session making this request, and the request. */
@@ -136,6 +138,15 @@ export const layer = HttpApiBuilder.group(
                 }),
             ),
           );
+        }),
+      )
+      .handle(
+        "beadsKey",
+        // Write-only too: who has a key sends it, and never answers with it.
+        Effect.fn("environment.peerLink.beadsKey")(function* (args) {
+          yield* noStore;
+          const { caller, request } = yield* linkCaller;
+          return yield* beadsKeys.receive(caller, args.payload, request.headers);
         }),
       )
       .handle(
