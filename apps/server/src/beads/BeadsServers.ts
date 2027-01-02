@@ -446,8 +446,8 @@ const make = Effect.gen(function* () {
       const list = yield* readList(folder);
       if (list !== null && !((yield* isOurs(before, list)) && (yield* canBeDropped(folder))))
         return;
-      // First, so that no `bd` goes on with the old server, or with the notes above.
-      yield* dropConnection(folder);
+      // First, so that no `bd` goes on with the old server. Without `.beads` there is nothing to drop.
+      if (list !== null || (yield* isWaiting(folder))) yield* dropConnection(folder);
       yield* connectBook(book, serverId, login, folder);
     }
     yield* books.changed;

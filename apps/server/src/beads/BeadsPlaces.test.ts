@@ -309,6 +309,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
     "goes from one server to another with a database of the same name, on every machine",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
         const world = yield* makeWorld();
         const one = yield* start(yield* makeMachine(world));
         const two = yield* start(yield* makeMachine(world));
@@ -346,6 +347,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         );
         assert.strictEqual(early._tag, "Failure");
         assert.strictEqual(yield* keyOf(here), oldKey);
+        // Somebody deleted this one's by hand.
+        yield* fs.remove(`${yield* one.folder}/.beads`, { recursive: true });
         yield* app.note(book);
         yield* two.servers.giveKey(yield* two.books.get(bookId), ids[2]!);
         const state = yield* Effect.map(Stream.runHead(three.beads.overview), Option.getOrThrow);
