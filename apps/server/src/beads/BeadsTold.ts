@@ -101,7 +101,7 @@ const make = Effect.gen(function* () {
   /** What a thread was told last, for the moment something cannot be read. */
   const last = new Map<ThreadId, AgentNotes | null>();
 
-  const notesOf = Effect.fn("BeadsTold.notesOf")(function* (book: BookRecord) {
+  const bookNotes = Effect.fn("BeadsTold.bookNotes")(function* (book: BookRecord) {
     const notes = {
       kind: "book",
       bookId: book.id,
@@ -128,6 +128,17 @@ const make = Effect.gen(function* () {
       ...notes,
       reach: { call: `${command} -C ${shellWord(list.folder, platform)}` },
     } satisfies AgentNotes;
+  });
+
+  /** A session of a group or workspace also reads what its project has, if that is here. */
+  const notesOf = Effect.fn("BeadsTold.notesOf")(function* (book: BookRecord, threadId: ThreadId) {
+    const notes = yield* bookNotes(book);
+    if (book.owner.kind === "project" || !("call" in notes.reach)) return notes;
+    const ofProject = yield* books.ofProject(threadId);
+    const project = ofProject === null ? null : yield* bookNotes(ofProject);
+    return project !== null && "call" in project.reach
+      ? ({ ...notes, projectCall: project.reach.call } satisfies AgentNotes)
+      : notes;
   });
 
   /**
@@ -167,7 +178,7 @@ const make = Effect.gen(function* () {
       const hasBooks = (yield* books.all).length > 0;
       const book = hasBooks ? yield* books.ofThread(threadId) : null;
       const notes: AgentNotes | null =
-        book === null ? yield* withoutBook(threadId, hasBooks) : yield* notesOf(book);
+        book === null ? yield* withoutBook(threadId, hasBooks) : yield* notesOf(book, threadId);
       if (notes === null) last.delete(threadId);
       else last.set(threadId, notes);
       return notes;
@@ -206,7 +217,7 @@ const make = Effect.gen(function* () {
 
   return BeadsTold.of({
     text: Effect.fn("BeadsTold.text")(function* (book) {
-      return agentNotesInstructions(book === null ? { kind: "none" } : yield* notesOf(book));
+      return agentNotesInstructions(book === null ? { kind: "none" } : yield* bookNotes(book));
     }),
     ofThread,
     state: Effect.fn("BeadsTold.state")(function* (threadId) {
@@ -215,7 +226,9 @@ const make = Effect.gen(function* () {
         state: "none",
         counts: null,
         problem: null,
-        instructions: agentNotesInstructions(notes, threadId) || "This thread has no notes.",
+        instructions:
+          agentNotesInstructions(notes, threadId) ||
+          "T3 Code knows of no notes here. The project's own rules hold.",
       } as const;
       if (notes?.kind === "declined") return { ...answer, state: "declined" };
       if (notes?.kind !== "book") return answer;

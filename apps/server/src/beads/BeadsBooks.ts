@@ -81,6 +81,8 @@ export class BeadsBooks extends Context.Service<
     readonly notesFolder: string;
     /** The book a session writes to, or null. */
     readonly ofThread: (threadId: ThreadId) => Effect.Effect<BookRecord | null, BeadsError>;
+    /** The book of a session's project, also when the session writes to that of its group or workspace. */
+    readonly ofProject: (threadId: ThreadId) => Effect.Effect<BookRecord | null, BeadsError>;
     /** One at a time for each book, or folder, so nothing moves one while another sends it. */
     readonly alone: (
       what: string,
@@ -217,33 +219,44 @@ const make = Effect.gen(function* () {
     writing.withPermits(1),
   );
 
+  const shellOf = (threadId: ThreadId) =>
+    projections
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(unread("The session could not be read.")));
+  const projectOf = Effect.fnUntraced(function* (projectId: ProjectId) {
+    const row = Option.getOrNull(
+      yield* projectStore.get(projectId).pipe(Effect.mapError(projectsUnread)),
+    );
+    return row !== null && isProject(row)
+      ? { projectId: row.projectId, key: yield* keyOf(row) }
+      : null;
+  });
   const ofThread: BeadsBooks["Service"]["ofThread"] = Effect.fn("BeadsBooks.ofThread")(
     function* (threadId) {
       const shells = [];
       let next: ThreadId | null = threadId;
       while (next !== null && shells.length < MAX_PARENTS) {
-        const shell: Effect.Success<ReturnType<typeof projections.getThreadShell>> =
-          yield* projections
-            .getThreadShell(next)
-            .pipe(Effect.mapError(unread("The session could not be read.")));
+        const shell: Effect.Success<ReturnType<typeof shellOf>> = yield* shellOf(next);
         if (shell === null) break;
         shells.push(shell);
         next = shell.lineage.parentThreadId;
       }
       const [session] = shells;
       if (session === undefined) return null;
-      const row = Option.getOrNull(
-        yield* projectStore.get(session.projectId).pipe(Effect.mapError(projectsUnread)),
-      );
       return bookOfSession(yield* everywhere, {
         machineId: yield* machineId,
         threadIds: shells.map(({ id }) => id),
         groupId: shells.find(({ group }) => group)?.group?.id ?? null,
-        project:
-          row !== null && isProject(row)
-            ? { projectId: row.projectId, key: yield* keyOf(row) }
-            : null,
+        project: yield* projectOf(session.projectId),
       });
+    },
+  );
+  const ofProject: BeadsBooks["Service"]["ofProject"] = Effect.fn("BeadsBooks.ofProject")(
+    function* (threadId) {
+      const session = yield* shellOf(threadId);
+      const project = session === null ? null : yield* projectOf(session.projectId);
+      if (project === null) return null;
+      return bookOfProject(yield* all, { ...project, machineId: yield* machineId });
     },
   );
 
@@ -264,6 +277,7 @@ const make = Effect.gen(function* () {
     projects,
     notesFolder,
     ofThread,
+    ofProject,
     alone: (what) => {
       const lock = locks.get(what) ?? Semaphore.makeUnsafe(1);
       locks.set(what, lock);

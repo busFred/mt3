@@ -14,6 +14,8 @@ export interface AgentNotesBook {
       }
     /** Why this machine cannot reach it. */
     | { readonly missing: "elsewhere" | "notSetUp" | "noProgram" };
+  /** As `call`, for the notes of the project, which a session of a group or workspace only reads. */
+  readonly projectCall?: string;
 }
 
 /** `none` is a project of which no notes are known, `declined` one the user wants none for. */
@@ -25,9 +27,10 @@ export type AgentNotes = AgentNotesBook | { readonly kind: "none" } | { readonly
  */
 export const agentNotesKey = (notes: AgentNotes | null | undefined): string | null => {
   if (notes?.kind === "declined") return "declined";
-  return notes?.kind !== "book"
-    ? null
-    : `${notes.bookId} ${"call" in notes.reach ? notes.reach.call : notes.reach.missing}`;
+  if (notes?.kind !== "book") return null;
+  const { bookId, reach, projectCall } = notes;
+  const own = `${bookId} ${"call" in reach ? reach.call : reach.missing}`;
+  return projectCall === undefined ? own : `${own} ${projectCall}`;
 };
 
 const MISSING = {
@@ -47,27 +50,27 @@ const label = (name: string) =>
     .slice(0, 80);
 
 function bookLines(
-  { of, name, reach }: AgentNotesBook,
+  { of, name, reach, projectCall }: AgentNotesBook,
   actor: string | undefined,
 ): ReadonlyArray<string> {
   const notes = `The notes of this ${OWNER[of]}, "${label(name)}", are kept with beads (\`bd\`)`;
-  const projectRules = "Rules for notes in the project's own AGENTS.md or CLAUDE.md add to";
+  const otherRules = "Rules for notes in any AGENTS.md or CLAUDE.md add to";
   if ("missing" in reach) {
     return [
       `${notes}, but you cannot reach them: ${MISSING[reach.missing]}. If you need them, say so. Keep no notes elsewhere, and never run \`bd init\`.`,
-      `${projectRules} this, and do not change it.`,
+      `${otherRules} this, and do not change it.`,
     ];
   }
   const call = actor === undefined ? reach.call : `${reach.call} --actor ${actor}`;
   return [
     `${notes} and shared with its other sessions.`,
-    `- For these notes, call it only as \`${call} <command>\`, from any folder. Open work: \`ready\`, \`show <id>\`. Saved facts: \`memories [word]\`. Write: \`create "<title>" -d "<text>"\`, \`close <id>\`, \`remember "<fact>"\`.`,
-    '- Before you work on a note: `update <id> --claim`. Refused: another session has it. Leave it, unless that session gave you this task: then report back to it, and neither close nor unclaim the note. You stop before your own is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
+    `- Call it only as \`${call} <command>\`, from any folder. Look first: \`list\`, \`show <id>\`, \`memories [word]\`. Open work you leave: \`create "<title>" -d "<text>"\`. Lasting facts: \`remember "<fact>"\`.`,
+    '- Before you work on a note: `update <id> --claim`. Done: `close <id>`. Refused: say why and leave it. You are a subagent, or the session that has it gave you this task: do the task and report back, but never close or unclaim its note. You stop before yours is done: `update <id> --append-notes "<what is left>"`, then `unclaim <id>`.',
     `- ${actor === undefined ? "`BEADS_ACTOR` holds your name there" : "`--actor` is your name there"}: this session's thread id.`,
-    `- Notes of other projects are not your business.${of === "project" ? "" : " Your project's own, if any: only read them, with `bd --readonly` in its folder."}`,
+    `- Notes of other projects: only when the user asks.${projectCall === undefined ? "" : ` Those of your own project: only read them, as \`${projectCall} --readonly <command>\`.`}`,
     "- Never run `bd init`, `bd prime`, `bd sync`, `bd reclaim` or any `bd dolt`, such as push or pull, and never use `--force`. T3 Code sets notes up, sends and fetches them, and a claim that has expired can still be in use.",
-    "- `bd` does not answer: say so, and keep no notes elsewhere.",
-    `- ${projectRules} these. How to call \`bd\`, and what never to run, stays as said here.`,
+    "- `bd` fails: ask `t3_notes_read`, else say so. Keep no notes elsewhere.",
+    `- ${otherRules} these. Which notes, how to call \`bd\` and what never to run stay as said here.`,
   ];
 }
 

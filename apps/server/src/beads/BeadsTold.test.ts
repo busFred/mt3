@@ -236,7 +236,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           yield* isDeclined(true);
           const never = yield* ServerSettings.ServerSettingsService;
           yield* never.updateSettings({ beadsNewProjects: "never" });
-          assert.include(yield* tell(told, next), "The user wants no notes for this project.");
+          assert.include(yield* tell(told, next), "keep no notes on this project");
           assert.strictEqual(yield* tell(told, next), "");
           assert.deepInclude(yield* told.state(session), { state: "declined" });
           yield* isDeclined(false);
@@ -327,6 +327,19 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsTold", (it) =>
           const missing = yield* tell(told, next);
           assert.include(missing, "cannot reach them");
           assert.notInclude(missing, "-C");
+
+          // Once mt3 knows the project's own list, the session may read there, and only that.
+          yield* books.keepFolder(beadsBookId(group), notesFolder);
+          yield* books.keepFolder(beadsBookId(owner), world.at("garden"));
+          yield* change((entries, now) =>
+            noteBook(entries, { owner, database: "garden", prefix: "garden", place }, now),
+          );
+          const [, projectCall] =
+            /only read them, as `(.+?) <command>`/.exec(yield* tell(told, next)) ?? [];
+          assert.isDefined(projectCall);
+          const own = yield* world.shell(session, world.at(), `${projectCall} create "Not here"`);
+          assert.notStrictEqual(Number(own.code), 0);
+          assert.include(yield* world.run(world.at(), `${projectCall} list`), "No issues found");
         }).pipe(Effect.provide(world.layer));
       }).pipe(Effect.scoped),
   );
