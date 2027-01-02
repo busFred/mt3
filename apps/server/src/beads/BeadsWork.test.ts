@@ -83,6 +83,7 @@ it.layer(NodeServices.layer)("BeadsWork", (it) => {
       );
       yield* Effect.gen(function* () {
         const program = yield* BdCli.BdCli;
+        let question = "Which curve?";
         const watch = yield* BeadsWork.makeWatch({
           readBook: () => program.read({ folder: notes, args: LIST_WORK }, ListedWork),
           bookOf: () => Effect.succeed(book),
@@ -91,7 +92,7 @@ it.layer(NodeServices.layer)("BeadsWork", (it) => {
           running: (ids) =>
             Effect.succeed(ids.map((id) => ({ id, runId: RunId.make(id), began: 0 }))),
           changedFiles: () => Effect.succeed(true),
-          questionOf: () => Effect.succeed("Which curve?"),
+          questionOf: () => Effect.sync(() => question),
         });
         const told = yield* Queue.unbounded<BeadsWorkChange, BeadsError>();
         yield* watch(input).pipe(
@@ -157,6 +158,12 @@ it.layer(NodeServices.layer)("BeadsWork", (it) => {
         );
         // The helper closed its note in the turn that still runs.
         assert.isUndefined(next.sessions);
+
+        question = "And which shop?";
+        yield* TestClock.adjust("5 seconds");
+        const asked = yield* Queue.take(told);
+        assert.deepStrictEqual(asked.entries, []);
+        assert.strictEqual(asked.sessions?.[0]?.question, "And which shop?");
       }).pipe(Effect.scoped, Effect.provide(layer));
     }).pipe(Effect.scoped),
   );
