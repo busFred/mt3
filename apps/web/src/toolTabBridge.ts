@@ -53,6 +53,7 @@ import {
   focusBesideChat,
   followPaneFocus,
   forgetClosedPlaces,
+  isColumnInUse,
   openListTab,
   paneTabThreadRef,
   readToolSurface,
@@ -64,12 +65,11 @@ import {
   shownToolOf,
 } from "./chatPaneActions";
 import { updateChatPaneLayout, updatePaneLayouts, useChatPaneStore } from "./chatPaneStore";
-import { isColumnCover, useColumnCoverStore } from "./columnCover";
+import { useColumnCoverStore } from "./columnCover";
 import { panelSurfaceMiniPlayerSource } from "./components/preview/agentOpenedPreviews";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { getClientSettings } from "./hooks/useSettings";
 import { isEditableFocused } from "./lib/editableFocus";
-import { isPreviewFocused } from "./lib/previewFocus";
 import { listLinkOf } from "./listTabs";
 import { resolveStorage } from "./lib/storage";
 import { isTerminalFocused } from "./lib/terminalFocus";
@@ -80,7 +80,6 @@ import {
   type PageColumn,
   markColumnTool,
   replaceColumnTool,
-  sideTabInUse,
 } from "./pageColumn.logic";
 import { previewMiniPlayerSourceKey, usePreviewMiniPlayerStore } from "./previewMiniPlayerStore";
 import { setActivePreviewTab } from "./previewStateStore";
@@ -798,20 +797,6 @@ export function writeShownTabs() {
   }
 }
 
-/** Whether an agent's tab would cover what the user is in: the column, or the one over its chat. */
-function isColumnTaken(layouts: PaneLayouts, windowId: number, chatRef: ScopedThreadRef) {
-  const column = readChatPages(layouts, windowId, chatRef);
-  const doc = paneWindowView(windowId)?.document;
-  const shownFor = doc?.activeElement?.closest<HTMLElement>("[data-chat-pages]")?.dataset.chatPages;
-  return (
-    column !== null &&
-    (sideTabInUse(column) !== null ||
-      (!column.isBehind && isColumnCover(windowId, chatRef)) ||
-      shownFor === scopedThreadKey(chatRef) ||
-      (doc !== undefined && isPreviewFocused(doc)))
-  );
-}
-
 type PanelStore = ReturnType<typeof useRightPanelStore.getState>;
 
 function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore) {
@@ -851,7 +836,7 @@ function followPanels(router: AnyRouter, state: PanelStore, previous: PanelStore
         windowInUse,
         askedPaneId: askedPaneId(key),
         besideChat: getClientSettings().updatePageClick === "chat",
-        isColumnTaken: (windowId, chatRef) => isColumnTaken(next, windowId, chatRef),
+        isColumnTaken: (windowId, chatRef) => isColumnInUse(windowId, chatRef, next),
         unseen: (tab) => unseenTabs.has(chatTabKey(tab)),
         ownerChatKeys: chatPlaceKeys(threadRef),
         holdsFiles,

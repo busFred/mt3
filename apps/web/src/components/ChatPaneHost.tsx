@@ -56,7 +56,9 @@ import {
   jumpToChatTab,
   openChatIn,
   openChatInWindow,
+  isColumnInUse,
   openDraftToSide,
+  putColumnBehind,
   openListTab,
   openToolInChat,
   ownerChatKeys,
@@ -167,7 +169,7 @@ import { readEnvironmentScope } from "../state/session";
 import { useUnlistedThread } from "../state/unlistedThread";
 import { environmentThreadShells } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
-import { paneWindowView, revealPaneWindow } from "../threadPopoutStore";
+import { revealPaneWindow } from "../threadPopoutStore";
 import { resolveThreadRouteTarget, setRouterThread, type ThreadRouteTarget } from "../threadRoutes";
 import { ensurePierreIconSprite } from "../pierre-icons";
 import { startPaneWindows } from "../paneWindows";
@@ -1297,6 +1299,7 @@ function PaneGroup({
               <ChatPaneSlots
                 value={{
                   focused: focused && !isSideChatInUse,
+                  paneFocused: focused,
                   visible,
                   pages,
                   sideChat:
@@ -1974,7 +1977,7 @@ function PaneGrid({
       ).some((slot) => slot.dataset.browserSurfaceSlot === page.dataset.previewViewport),
     );
     const tab = pane && shownToolOf(useChatPaneStore.getState(), pane);
-    if (!pane || pane === focusedPane || !tab) return;
+    if (!pane || !tab) return;
     const surface = readToolSurface(tab);
     // An agent's clicks in the page look the same, and must not move the user's focus.
     if (
@@ -1984,7 +1987,13 @@ function PaneGrid({
         "agent"
     )
       return;
-    void focusPane(router, pane.id);
+    // As a press in the column does, for a page of the side chat there.
+    const chat = activeChatTab(pane);
+    const pages = isChatTab(chat)
+      ? readTabPages(useChatPaneStore.getState(), windowId, chat)
+      : null;
+    if (pages) putColumnBehind(pages.threadRef, windowId, false);
+    if (pane !== focusedPane) void focusPane(router, pane.id);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hears the presses a desktop page replays in its own layer
   useEffect(() => {
@@ -2099,11 +2108,11 @@ type PaneCommand =
  */
 function closeFocusedPage(view: Window, windowId: number, chat: ThreadRouteTarget) {
   const readPages = () => readTabPages(useChatPaneStore.getState(), windowId, chat);
-  const strip = view.document.activeElement?.closest("[data-chat-pages]");
   const pages = readPages();
-  if (!pages || (!strip && sideTabInUse(pages.column) === null)) return false;
-  // Over a chat, the strip stays while the chat shows.
-  if (pages.column.isBehind && isColumnCover(windowId, pages.threadRef)) return false;
+  if (!pages || !isColumnInUse(windowId, pages.threadRef)) return false;
+  const strip = view.document.querySelector(
+    `[data-chat-pages="${CSS.escape(scopedThreadKey(pages.threadRef))}"]`,
+  );
   closeColumnTabs(pages.threadRef, windowId, [pages.column.shownId]);
   if (sideTabInUse(readPages()?.column ?? null) === null)
     view.requestAnimationFrame(() =>
@@ -2195,12 +2204,9 @@ function usePaneToolCommands(
 /** Puts a chat in front of what covers it or has the keyboard beside it. False without either. */
 function goBackToChat(chat: ThreadRouteTarget, windowId: number) {
   const pages = readTabPages(useChatPaneStore.getState(), windowId, chat);
-  const view = paneWindowView(windowId);
-  if (!pages || !view) return false;
-  const isCover = isColumnCover(windowId, pages.threadRef);
-  const hasFocus = view.document.activeElement?.closest("[data-chat-pages]") != null;
-  if (isCover ? pages.column.isBehind : !hasFocus) return false;
-  if (isCover) updateChatPages(pages.threadRef, windowId, (now) => setColumnBehind(now, true));
+  if (!pages || !isColumnInUse(windowId, pages.threadRef)) return false;
+  if (isColumnCover(windowId, pages.threadRef))
+    updateChatPages(pages.threadRef, windowId, (now) => setColumnBehind(now, true));
   focusShownTab(windowId);
   return true;
 }

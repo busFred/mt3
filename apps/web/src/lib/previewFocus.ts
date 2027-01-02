@@ -18,6 +18,18 @@ export function isPreviewFocused(doc: Document = document): boolean {
   );
 }
 
+/** What has the focus, for a browser page its place among the tabs: it is drawn in its own layer. */
+export function focusedPlace(doc: Document): Element | null {
+  const { activeElement } = doc;
+  const layer = activeElement?.closest<HTMLElement>(
+    "[data-preview-viewport], [data-browser-surface-overlay]",
+  );
+  const pageId = layer?.dataset.previewViewport ?? layer?.dataset.browserSurfaceOverlay;
+  return pageId === undefined
+    ? activeElement
+    : doc.querySelector(`[data-browser-surface-slot="${CSS.escape(pageId)}"]`);
+}
+
 /** Narrower than isPreviewFocused, whose panel also hosts PR, diff, files and other surfaces. */
 export function isBrowserSurfaceFocused(): boolean {
   const activeElement = document.activeElement;

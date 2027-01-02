@@ -126,6 +126,8 @@ import "~/components/ThreadTerminalDrawer";
 import appCss from "~/index.css?inline";
 import { ToolTabView } from "~/components/toolTab/ToolTabView";
 import { useThreadWorkspaceRevision, useWorkspaceVisit } from "~/hooks/useWorkspaceRevision";
+import { registerOpenFavoriteEditorCommand } from "./chat/OpenInPickerShortcut";
+import { dispatchMenuAction } from "~/shortcuts/dispatcher";
 import { loadVscodeLayout } from "~/vscodeLayout";
 import { EMPTY_CHAT_PANE_LAYOUT, openChatTab, openPaneWindow } from "~/chatPaneLayout.logic";
 import { startPaneWindows } from "~/paneWindows";
@@ -2265,6 +2267,84 @@ it("keeps a previewed file beside its chat by its menu, a double click and an ed
   await column("b.ts", "c.ts", "d.ts", "e.ts*");
   await preview("f.ts");
   await column("b.ts", "c.ts", "d.ts", "e.ts", "f.ts*");
+});
+
+it("gives the keys to the tab in use: a page beside the chat, or a file of its side chat", async () => {
+  const openFolder = vi.fn((_input: { readonly cwd: string }) => Effect.undefined);
+  using _open = answerRpc(WS_METHODS.shellOpenInEditor, openFolder);
+  // The app registers this command at startup (appInit).
+  using _favorite = { [Symbol.dispose]: registerOpenFavoriteEditorCommand() };
+  const parent = threadWithHistory("thread-keys", 1);
+  const side = { ...threadWithHistory("thread-keys-side", 1), sideChatOf: parent.id };
+  using _styles = appStyles();
+  const { app, editor, threadRef } = await openAppWithTools(
+    parent,
+    `/${ENVIRONMENT_ID}/${parent.id}`,
+    1600,
+    [side],
+    "chat",
+    { availableEditors: ["vscode"] },
+  );
+  await using _app = app;
+  const column = (...tabs: string[]) =>
+    vi.waitFor(() => expect(chatColumnTabs()).toEqual(tabs), FIRST_DRAW);
+  const lastOpened = (cwd: string) =>
+    vi.waitFor(() => expect(openFolder.mock.lastCall?.[0]).toMatchObject({ cwd }), FIRST_DRAW);
+  const { layout } = await loadVscodeLayout();
+  const sideRef = scopeThreadRef(ENVIRONMENT_ID, side.id);
+  await vi.waitFor(() => expect(shownGroups()).toEqual(["*[Thread thread-keys]"]), FIRST_DRAW);
+  await layout.openThreadInChatPane(
+    editor.router,
+    { kind: "server", threadRef: sideRef },
+    "pinned",
+    0,
+  );
+  await column("Thread thread-keys-side*");
+  const openFile = async (ref: ScopedThreadRef, path: string) => {
+    await act(() => useRightPanelStore.getState().openFile(ref, path));
+    await vi.waitFor(() => expect(isInColumn()).toBe(true), FIRST_DRAW);
+  };
+  const pressOpen = async () => {
+    const open = "[data-chat-pages] [data-open-favorite-editor]:enabled";
+    await vi.waitFor(() => expect(document.querySelector(open)).not.toBeNull(), FIRST_DRAW);
+    await userEvent.keyboard("{Control>}o{/Control}");
+  };
+  await openFile(sideRef, "src/side.ts");
+  await column("Thread thread-keys-side", "side.ts*");
+  await pressOpen();
+  await lastOpened("/workspace/render/src/side.ts");
+  await openFile(threadRef, "src/main.ts");
+  await column("Thread thread-keys-side", "side.ts", "main.ts*");
+  await pressOpen();
+  await lastOpened("/workspace/render/src/main.ts");
+  // In the message box the key is for the folder, as its title bar says.
+  const box = page.getByRole("textbox", { name: "Message Thread thread-keys", exact: true });
+  await userEvent.click(box);
+  await userEvent.keyboard("{Control>}o{/Control}");
+  await lastOpened("/workspace/render");
+
+  // A desktop page is drawn in a layer of its own, and sends its keys on as menu actions.
+  const pages = document.querySelector<HTMLElement>("[data-chat-pages]")!;
+  const slot = document.createElement("div");
+  slot.dataset.browserSurfaceSlot = "page-1";
+  const layer = document.createElement("div");
+  layer.dataset.previewViewport = "page-1";
+  const guest = document.createElement("webview");
+  guest.tabIndex = -1;
+  layer.append(guest);
+  pages.append(slot);
+  document.body.append(layer);
+  using _layer = {
+    [Symbol.dispose]: () => {
+      layer.remove();
+      slot.remove();
+    },
+  };
+  guest.focus();
+  expect(document.activeElement).toBe(guest);
+  await act(() => void dispatchMenuAction("rightPanel.close"));
+  await column("Thread thread-keys-side", "side.ts*");
+  expect(shownGroups()).toEqual(["*[Thread thread-keys]"]);
 });
 
 it("opens files beside a chat that has no message yet, and both come back after closing", async () => {

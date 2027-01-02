@@ -49,6 +49,7 @@ import { paneWindowIdOf } from "~/threadPopoutStore";
 import type { ThreadRouteTarget } from "~/threadRoutes";
 import { ChatTabStatusIcon, ToolPaneBody, useToolTabParts } from "../ChatPaneHost";
 import { ChatPaneSlots } from "../ChatPaneTitleBar";
+import { BackgroundThreadContext, HiddenThreadContext } from "../chat/backgroundThread";
 import { startColumnPageDrag } from "../chat/threadContextDrag";
 import { UnusedHalfLayer } from "../chat/UnusedHalfLayer";
 import { needsYouSurfaceClassName } from "../sidebar/needsYouSurface";
@@ -150,6 +151,7 @@ function SideChatView({
         <ChatPaneSlots
           value={{
             focused,
+            paneFocused: focused,
             visible: slots?.visible === true,
             pages: null,
             besideChat: chatRef,
@@ -229,7 +231,8 @@ export function ChatPages({
   const windowId = paneWindowIdOf(useOwnerWindow());
   const { environmentId, threadId } = threadRef;
   const threadKey = scopedThreadKey(threadRef);
-  const isFocused = use(ChatPaneSlots)?.focused === true;
+  const isFocused = use(ChatPaneSlots)?.paneFocused === true;
+  const isHidden = use(HiddenThreadContext);
   const rows = useAtomValue(sessionUpdateRowsAtom(threadKey));
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const openMenu = useColumnPageMenu(threadRef, column, setRenamingId);
@@ -428,13 +431,16 @@ export function ChatPages({
           />
         </div>
       ) : (
-        // A click in a tool of a side chat gives that side chat the keys.
+        // A click in a tool of a side chat gives that side chat the keys. As in a group, the tool
+        // has its own while its chat stands down for it.
         <div
           className="flex min-h-0 min-w-0 flex-1"
           onPointerDownCapture={takeUse}
           onFocusCapture={takeUse}
         >
-          <ToolPaneBody tab={shown.tab} visible={visible} focused={isFocused} />
+          <BackgroundThreadContext value={isHidden}>
+            <ToolPaneBody tab={shown.tab} visible={visible} focused={isFocused} />
+          </BackgroundThreadContext>
         </div>
       )}
       {!isCover && unusedHalf(column) === "side" ? <UnusedHalfLayer className="-start-px" /> : null}

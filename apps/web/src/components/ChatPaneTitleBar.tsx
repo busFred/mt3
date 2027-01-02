@@ -28,6 +28,8 @@ export const ChatPaneTabsSlot = createContext<HTMLElement | null>(null);
 /** Set for a chat shown in a group. The live chat takes shortcuts; only a focused one takes focus. */
 export const ChatPaneSlots = createContext<{
   focused: boolean;
+  /** Whether its group is, also while the side chat beside it is in use. */
+  paneFocused: boolean;
   visible: boolean;
   /** The update pages and side chats its tab holds beside it. */
   pages: PageColumn | null;

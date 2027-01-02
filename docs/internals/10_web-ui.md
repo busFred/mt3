@@ -356,6 +356,8 @@ layout, by space and chat, and not tabs of a group.
   that side chat counts as the side chat there (`sideTabInUse`), or a key would act on the chat next to it. In a
   chat too narrow for both it says which one shows. Only the mounted chat knows that it is too narrow, so code
   outside React asks `isColumnCover` ([`columnCover.ts`](../../apps/web/src/columnCover.ts)).
+- A key for "the tab in use" asks `isColumnInUse`, never `activeElement`: a desktop browser page is drawn in a layer
+  outside its group, and `focusedPlace` finds its place.
 - In such a chat the strip stays above the chat, whose room is less by the strip whichever tab shows, so a switch
   lays out nothing anew. The tab is not mounted behind the chat, and the chat stays mounted but inert below the
   tab, because its message box holds a draft.

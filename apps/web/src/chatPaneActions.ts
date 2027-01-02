@@ -97,6 +97,7 @@ import {
 } from "./composerDraftStore";
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { getClientSettings } from "./hooks/useSettings";
+import { focusedPlace } from "./lib/previewFocus";
 import { confirmTerminalClose } from "./lib/terminalCloseConfirm";
 import {
   focusActiveDrawerTerminal,
@@ -785,6 +786,24 @@ const leaveWaitingSideChats = (target: PaneTab, windowId: number) =>
 export function closeUpdatePageInChats(threadRef: ScopedThreadRef, pageId: string) {
   for (const windowId of paneWindowIds(useChatPaneStore.getState()))
     updateChatPages(threadRef, windowId, (column) => closeColumnPage(column, pageId));
+}
+
+/**
+ * Whether the user is in what stands beside a chat, and not in the chat: it lies over the chat, its
+ * side chat is in use, or the keyboard is there. All that acts on "the tab in use" asks here.
+ */
+export function isColumnInUse(
+  windowId: number,
+  chatRef: ScopedThreadRef,
+  layouts: PaneLayouts = useChatPaneStore.getState(),
+): boolean {
+  const column = readChatPages(layouts, windowId, chatRef);
+  if (column === null) return false;
+  if (isColumnCover(windowId, chatRef)) return !column.isBehind;
+  if (sideTabInUse(column) !== null) return true;
+  const view = paneWindowView(windowId);
+  const pages = view && focusedPlace(view.document)?.closest<HTMLElement>("[data-chat-pages]");
+  return pages?.dataset.chatPages === scopedThreadKey(chatRef);
 }
 
 /** The pages beside a chat, for the window that shows it. */
