@@ -26,7 +26,7 @@ export const StatusProjectsContext = createContext<ReadonlyMap<string, Environme
 );
 
 /** The dots of the session list. A session at rest has none there; here it waits or is done. */
-export const STATE_DOT = {
+const STATE_DOT = {
   needsYou: "attention",
   stuck: "failed",
   working: "working",
