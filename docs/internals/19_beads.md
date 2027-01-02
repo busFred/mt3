@@ -40,6 +40,29 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
   follows both without starting `bd`.
 - `bd memories --json` has the number `schema_version` among the facts.
 
+## Updating `bd`
+
+Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a repository and on a server.
+
+- **bd itself says whether a list needs a change.** `bd version --json` has `latest_schema_migration` (from 1.4),
+  and a newer bd refuses an older list with "database is at v74, binary expects v75". On a server it only refuses
+  to write, so there `schema_migrations` is read. No list of versions is kept. Before a release is here, the
+  names of the migrations in its source tell its number.
+- **An older bd refuses a changed list**, so a machine that was off cannot write until it is updated.
+- **In a repository one machine is finished before the next begins** (`runUpdate`). Once the notes there are changed,
+  only the older bd can add what a machine never sent; the newer one refuses, and coming from 1.3.4 it
+  refused even without anything unsent. So `install` sends and fetches with the old bd right before it replaces it.
+- `bd migrate schema` is never run with `--force`. Without it bd refuses what would make two histories. It can be
+  stopped in the middle and goes on the next time. Its "applied" is 0 also when it just changed a list.
+- `bd dolt pull` ends with an error when there is nothing to fetch and the list needs the change. Only its last
+  lines tell that from a repository that could not be reached.
+- **No copy without the user's switch.** It lies in `.beads/before-v<number>`, where Git does not see it and
+  which goes away with the notes. The older bd opens it with `BEADS_DIR`. It holds no key.
+- A bd of Homebrew, npm, bun, pnpm or Go, and one that is a link, is never overwritten. Its server names the
+  installed version as the newest one, so the page knows before anything is changed anywhere.
+- The app waits for running turns, not the server, so the user can give up. The server refuses while one runs.
+- bd 1.4.2 does not know `--no-adopt` of `INIT_FLAGS`, so notes cannot be set up with it.
+
 ## Finding lists
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking

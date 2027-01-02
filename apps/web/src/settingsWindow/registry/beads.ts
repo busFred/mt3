@@ -79,6 +79,14 @@ export const BEADS_GROUP = {
               name: msg("Look for new versions"),
               help: msg("Of the program bd. It is installed only when you press Update."),
             },
+            {
+              id: "beads-usage-counts",
+              name: msg("Send usage counts to the makers of beads"),
+              help: msg(
+                "Which bd commands run, with its version and the system. bd notes the choice on each machine, for every list there. What mt3 itself runs is never counted.",
+              ),
+              keywords: [msg("bd metrics telemetry statistics privacy")],
+            },
           ],
         },
       ],
