@@ -59,17 +59,25 @@ export function SetUpScreen({
   const [problem, setProblem] = useState<string | null>(null);
 
   const withFolder = machines.filter(({ id }) => hasFolder(id));
-  const input = { machines: withFolder.filter(({ state }) => state === "on"), database };
+  const on = withFolder.filter(({ state }) => state === "on");
   const ways = {
-    machine: useMachinePlace(input),
-    git: useGitPlace(input),
+    machine: useMachinePlace({ machines: on, database }),
+    // One that takes no part cannot make the notes.
+    git: useGitPlace({ machines: on.filter(({ id }) => !without.has(id)), database }),
     server: useServerPlace(),
   };
   const { rows, draft } = ways[kind];
   const wrongName = [database, prefix].some((text) => !isName(text))
     ? gt`A name has small letters, digits and single dashes, begins with a letter and has at most 30.`
     : null;
-  const missing = wrongName ?? ("missing" in draft ? draft.missing : null);
+  const hasNone = kind === "git" && on.length > 0 && on.every(({ id }) => without.has(id));
+  const missing =
+    wrongName ??
+    (hasNone
+      ? gt`Tick at least one machine that is on.`
+      : "missing" in draft
+        ? draft.missing
+        : null);
 
   const start = async () => {
     if ("missing" in draft) return;

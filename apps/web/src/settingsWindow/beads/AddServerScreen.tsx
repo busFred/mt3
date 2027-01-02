@@ -17,7 +17,7 @@ import { beadsEnvironment } from "~/state/beads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { changeEverywhereEntries } from "../everywhere/everywhereStore";
-import { SelectControl } from "../ui/controls";
+import { SelectControl, ValueText } from "../ui/controls";
 import { Row } from "../ui/Row";
 import { useRowLabel } from "../ui/rowLabel";
 import { Section } from "../ui/Section";
@@ -122,7 +122,18 @@ export function AddServerScreen({
       }
     />
   );
-  const portRow = <Row name={gt`Port`} control={<TextField value={port} onValue={setPort} />} />;
+  // A server is known by its address: with another one the key would belong to a second server.
+  const fixed = (text: string) => (
+    <ValueText>
+      <span dir="ltr">{text}</span>
+    </ValueText>
+  );
+  const portRow = (
+    <Row
+      name={gt`Port`}
+      control={known ? fixed(port) : <TextField value={port} onValue={setPort} />}
+    />
+  );
 
   return (
     <SubScreen
@@ -193,7 +204,10 @@ export function AddServerScreen({
           </>
         ) : (
           <>
-            <Row name={gt`Address`} control={<TextField value={host} onValue={setHost} />} />
+            <Row
+              name={gt`Address`}
+              control={known ? fixed(host) : <TextField value={host} onValue={setHost} />}
+            />
             {portRow}
             <Row name={gt`Sign-in name`} control={<TextField value={user} onValue={setUser} />} />
             <Row
