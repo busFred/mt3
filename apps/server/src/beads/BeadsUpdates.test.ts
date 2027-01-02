@@ -98,24 +98,6 @@ const releases = ({ version, storage, archive, checksum }: Release, asked: Array
     }),
   );
 
-/** Sends and fetches with bd alone, which is enough for what the change of storage needs. */
-const layerGit = Layer.effect(
-  BeadsGit.BeadsGit,
-  Effect.gen(function* () {
-    const bd = yield* BdCli.BdCli;
-    const git = yield* BeadsGit.BeadsGit;
-    return BeadsGit.BeadsGit.of({
-      ...git,
-      sync: Effect.fn(function* (_book, folder) {
-        for (const verb of ["pull", "commit", "push"]) {
-          yield* bd.write({ folder, args: ["dolt", verb] });
-        }
-        return { syncedAt: "2027-01-01T00:00:00.000Z", conflicts: 0 };
-      }),
-    });
-  }),
-).pipe(Layer.provide(BeadsGit.layer));
-
 const makeMachine = Effect.fn(function* (
   release: Release,
   { turns = 0 }: { readonly turns?: number } = {},
@@ -156,7 +138,7 @@ const makeMachine = Effect.fn(function* (
     }),
   ).pipe(Layer.provide(ProjectionStore.layer));
   const layer = Layer.effect(BeadsUpdates.BeadsUpdates, BeadsUpdates.make).pipe(
-    Layer.provideMerge(layerGit),
+    Layer.provideMerge(BeadsGit.layer),
     Layer.provideMerge(Layer.mergeAll(BeadsBooks.layer, BdCli.layer)),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -199,6 +181,15 @@ const addBook = Effect.fn(function* (name: string, placeOf: (machine: string) =>
   const record = yield* books.get(beadsBookId(owner));
   yield* books.keepFolder(record.id, folder);
   return { folder, record };
+});
+/** In a list that mt3 set up, bd's own address is the mirror, and it does not know the repository. */
+const asMadeByUs = Effect.fn(function* (folder: string) {
+  const bd = yield* BdCli.BdCli;
+  const remotes = yield* bd.read(
+    { folder, args: ["dolt", "remote", "list"] },
+    Schema.Array(Schema.Struct({ url: Schema.String })),
+  );
+  yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", remotes[0]!.url] });
 });
 const decodeProgram = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -314,7 +305,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           storage: newer.latest_schema_migration,
           archive: packed(path.dirname(real!), path.basename(real!)),
         });
-        for (const { own } of [first, second]) yield* fs.copyFile(older!, own);
+        const third = yield* makeMachine(next);
+        for (const { own } of [first, second, third]) yield* fs.copyFile(older!, own);
         const git = (...args: ReadonlyArray<string>) =>
           NodeChildProcess.execFileSync("git", args, { stdio: "ignore" });
         const remote = first.at("remote.git");
@@ -326,7 +318,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
         const url = `git+file://${remote}`;
 
         const addAlone = addBook("alone", (own) => ({ kind: "machine", machine: own as never }));
-        const addShared = addBook("shared", () => ({ kind: "git", url }));
+        const addShared = addBook("shared", () => ({ kind: "git", url: `file://${remote}` }));
         const init = (name: string) => [...INIT, "--database", name, "--prefix", name];
         yield* Effect.gen(function* () {
           const bd = yield* BdCli.BdCli;
@@ -334,16 +326,27 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
             yield* bd.write({ folder, args: init(record.database) });
             yield* bd.write({ folder, args: ["create", "Water the beans"] });
           }
-          const { folder } = yield* addShared;
-          yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", url] });
-          yield* bd.write({ folder, args: ["dolt", "push"] });
+          const { folder, record } = yield* addShared;
+          yield* (yield* BeadsGit.BeadsGit).sync(record, folder, quiet);
+          yield* asMadeByUs(folder);
         }).pipe(Effect.provide(first.layer));
         yield* Effect.gen(function* () {
           const bd = yield* BdCli.BdCli;
-          const { folder } = yield* addShared;
+          const { folder, record } = yield* addShared;
           yield* bd.write({ folder, args: [...init("shared"), "--remote", url] });
+          yield* (yield* BeadsGit.BeadsGit).sync(record, folder, quiet);
+          yield* bd.write({ folder, args: ["dolt", "remote", "remove", "origin"] });
+          yield* asMadeByUs(folder);
           yield* bd.write({ folder, args: ["create", "Never sent"] });
         }).pipe(Effect.provide(second.layer));
+        yield* Effect.gen(function* () {
+          const bd = yield* BdCli.BdCli;
+          const { folder, record } = yield* addShared;
+          yield* bd.write({ folder, args: [...init("shared"), "--remote", url] });
+          yield* (yield* BeadsGit.BeadsGit).sync(record, folder, quiet);
+          yield* bd.write({ folder, args: ["dolt", "remote", "remove", "origin"] });
+          yield* asMadeByUs(folder);
+        }).pipe(Effect.provide(third.layer));
 
         yield* Effect.gen(function* () {
           const updates = yield* BeadsUpdates.BeadsUpdates;
@@ -389,6 +392,16 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           yield* updates.changeStorage(record, { copy: false }, quiet);
           assert.strictEqual((yield* bd.counts(folder)).entries, 2);
         }).pipe(Effect.provide(second.layer));
+
+        // Updated outside mt3, so nothing was fetched right before.
+        yield* Effect.gen(function* () {
+          const updates = yield* BeadsUpdates.BeadsUpdates;
+          const bd = yield* BdCli.BdCli;
+          const { folder, record } = yield* addShared;
+          yield* fs.copyFile(real!, third.own);
+          yield* updates.changeStorage(record, { copy: false }, quiet);
+          assert.strictEqual((yield* bd.counts(folder)).entries, 2);
+        }).pipe(Effect.provide(third.layer));
       }).pipe(Effect.scoped),
   );
 });

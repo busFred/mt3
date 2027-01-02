@@ -406,7 +406,12 @@ export const make = Effect.gen(function* () {
   );
 
   /** Brings the notes of a repository here. Changed ones come as they are, and need no change. */
-  const fetchNotes = Effect.fn("BeadsUpdates.fetchNotes")(function* (folder: string) {
+  const fetchNotes = Effect.fn("BeadsUpdates.fetchNotes")(function* (
+    book: BookRecord,
+    folder: string,
+  ) {
+    yield* git.fetch(book);
+    // Not from another remote by name: bd checks the change against its own one, as it saw that last.
     yield* bd.write({ folder, args: ["dolt", "pull"], timeout: FETCH_TIMEOUT }).pipe(
       Effect.catch((error) => {
         if (error.message.includes(ONLY_ASKS)) return Effect.void;
@@ -439,7 +444,7 @@ export const make = Effect.gen(function* () {
       }
       if (isGit) {
         yield* report("fetching");
-        yield* fetchNotes(folder);
+        yield* fetchNotes(book, folder);
       }
       if ((yield* olderStorage(list)) !== null) {
         yield* report("changing");

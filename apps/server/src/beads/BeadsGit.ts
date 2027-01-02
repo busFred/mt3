@@ -66,6 +66,12 @@ export class BeadsGit extends Context.Service<
       folder: string,
       report: Report,
     ) => Effect.Effect<{ readonly syncedAt: string; readonly conflicts: number }, BeadsError>;
+    /**
+     * Has the repository's notes in the mirror, where a plain `bd dolt pull` finds them. For notes that
+     * `bd` has to change first, which until then lets itself be told nothing else; `sync` is for all
+     * others.
+     */
+    readonly fetch: (book: BookRecord) => Effect.Effect<void, BeadsError>;
     /** What the overview says of a book here. It asks no remote. */
     readonly stateOf: (
       book: BookRecord,
@@ -826,6 +832,13 @@ const make = Effect.gen(function* () {
     connect,
     sync: Effect.fn("BeadsGit.sync")(function* (book, folder, report) {
       return yield* exchange(book, yield* urlOf(book), folder, report);
+    }),
+    fetch: Effect.fn("BeadsGit.fetch")(function* (book) {
+      const url = yield* urlOf(book);
+      const mirror = yield* openMirror(book.id);
+      if ((yield* look(url)).data !== null) {
+        yield* pointTo(mirror, DATA, yield* fetchData(mirror, url));
+      }
     }),
     stateOf: Effect.fn("BeadsGit.stateOf")(function* ({ id }) {
       const { conflicts, syncedAt, problem } = yield* readKnown(id);
