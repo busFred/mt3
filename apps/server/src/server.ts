@@ -664,6 +664,14 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
+const layerBeads = BeadsLayer.layer.pipe(
+  Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
+  Layer.provide(layerRepositoryIdentityResolver),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(layerServerSettings),
+  Layer.provide(ProcessRunner.layer),
+);
+
 const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
@@ -1573,7 +1581,7 @@ export const layerApplication = Layer.unwrap(
         ),
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
-      Layer.provideMerge(BeadsLayer.layer.pipe(Layer.provide(ProcessRunner.layer))),
+      Layer.provideMerge(layerBeads),
       Layer.provideMerge(
         Layer.mergeAll(SkillSync.layer, PluginUpdate.layer).pipe(
           Layer.provideMerge(SkillSend.layer),

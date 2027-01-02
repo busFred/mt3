@@ -229,7 +229,10 @@ export const changeBook = (
 ): EverywhereSettings =>
   write(entries, { bookId, fact }, typeof value === "string" ? value : [...value], now);
 
-/** The user wants no notes for this project, so nothing offers them again. */
+/**
+ * The user wants no notes for this project, so nothing offers them again.
+ * @public
+ */
 export const declineNotes = (
   entries: EverywhereSettings,
   owner: BeadsOwner,
@@ -237,6 +240,7 @@ export const declineNotes = (
 ): EverywhereSettings =>
   write(entries, { bookId: beadsBookId(owner), fact: "declined" }, true, now);
 
+/** @public */
 export const areNotesDeclined = (entries: EverywhereSettings, owner: BeadsOwner): boolean =>
   entries[beadsEntryKey({ bookId: beadsBookId(owner), fact: "declined" })]?.value === true;
 
