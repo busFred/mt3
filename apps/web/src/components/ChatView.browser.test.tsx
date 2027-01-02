@@ -1657,6 +1657,12 @@ it.each([
   window.dispatchEvent(new Event("beforeunload"));
   await useComposerDraftStore.persist.rehydrate();
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
+  if (hasFile) return;
+  // Left waiting, it gives up minutes later, and says so on top of another test.
+  await rejectPendingCommand("Not now.");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((sent) => sent.type)).toContain("message.dispatch"),
+  );
 });
 
 it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", async () => {
