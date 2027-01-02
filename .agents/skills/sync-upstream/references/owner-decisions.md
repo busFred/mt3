@@ -1382,8 +1382,9 @@ grep -cE 'group-hover/queued|<Kbd' apps/web/src/components/chat/QueuedRunsContro
 
 <!-- list: Queue, drafts and waiting | The queue is sorted by dragging a message at its grip -->
 
-**A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. Only the
-six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
+**A queue row starts with its grip**, then the number, a person or a robot for who wrote it, and the text. An
+answer to a question has the question bubble instead of the person ("q/a should have a different icon to
+differentiate with my own message", 2027-01-01). Only the six dots drag, by mouse and touch, and the arrow keys on them move the row by one. There are no arrow buttons.
 A message that cannot move has no grip. Expect a passing test, then `0` and `2`:
 
 ```bash

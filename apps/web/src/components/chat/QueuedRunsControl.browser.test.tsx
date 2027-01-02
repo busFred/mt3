@@ -366,9 +366,11 @@ it("shows a waiting answer with its question, to open or take back but not to ed
   setupQueue(
     "Blue, and dark\n\n> Which color?\n>\n> Options: Red · Blue\n>\n> Asked in item turn-item:ask",
   );
-  Object.assign((state.workflow as { queuedRuns: Array<{ run: object }> }).queuedRuns[0]!.run, {
-    userMessageId: "async-answer:ask",
-  });
+  const queued = (state.workflow as { queuedRuns: Array<{ run: object; message?: object }> })
+    .queuedRuns[0]!;
+  Object.assign(queued.run, { userMessageId: "async-answer:ask" });
+  queued.message = { createdBy: "user" };
+  localStorage.setItem(QUEUED_LIST_OPEN_STORAGE_KEY, "true");
   state.commandResult = AsyncResult.success(undefined);
   const onOpenAnswer = vi.fn();
   const onTakeAnswerBack = vi.fn(async (_card: unknown, cancel: () => Promise<unknown>) => {
@@ -377,6 +379,7 @@ it("shows a waiting answer with its question, to open or take back but not to ed
   const ref = createRef<QueuedRunsControlHandle>();
   await using screen = await renderQueue({ ref, onOpenAnswer, onTakeAnswerBack });
   await expect.element(screen.getByText(/Which color\? Blue, and dark/)).toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "Answer to a question" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Edit queued message" }).query()).toBeNull();
   expect(ref.current?.editLatest(false)).toBe(false);
   await screen.getByRole("button", { name: "Open the answered question" }).click();

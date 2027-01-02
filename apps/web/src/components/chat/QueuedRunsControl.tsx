@@ -59,6 +59,7 @@ import {
   PencilIcon,
   XIcon,
   ImageIcon,
+  MessageCircleQuestionIcon,
   SendHorizontalIcon,
   SquareArrowOutUpRightIcon,
   UserRoundIcon,
@@ -852,6 +853,7 @@ export function QueuedRunsControl({
                     }
                     environmentId={props.environmentId}
                     message={item.message}
+                    isAnswer={item.messageId !== null && isAnswerMessageId(item.messageId)}
                     position={position + 1}
                     total={items.length}
                     previewText={previewTextOf(item)}
@@ -1030,23 +1032,30 @@ function QueuedSenderLabels({
   );
 }
 
-/** Who wrote a queued message: a person, or a machine. The labels beside it name others. */
+/**
+ * What a queued message is: one a person wrote, their answer to a question, or a machine's. The
+ * labels beside it name others.
+ */
 function QueuedAuthorIcon({
   attribution,
+  isAnswer,
 }: {
+  readonly isAnswer: boolean;
   readonly attribution: ReturnType<typeof resolveUserMessagePresentation>["attribution"];
 }) {
   const gt = useGT();
   const [Icon, hint] =
-    attribution === null
-      ? ([UserRoundIcon, gt`Written by you`] as const)
-      : attribution === "guest"
-        ? ([UserRoundIcon, gt`Written by a guest`] as const)
-        : attribution === "agent"
-          ? ([BotIcon, gt`Written by an agent`] as const)
-          : attribution === "automation"
-            ? ([BotIcon, gt`Sent by an automation`] as const)
-            : ([BotIcon, gt`Sent by T3 Code`] as const);
+    isAnswer && (attribution === null || attribution === "guest")
+      ? ([MessageCircleQuestionIcon, gt`Answer to a question`] as const)
+      : attribution === null
+        ? ([UserRoundIcon, gt`Written by you`] as const)
+        : attribution === "guest"
+          ? ([UserRoundIcon, gt`Written by a guest`] as const)
+          : attribution === "agent"
+            ? ([BotIcon, gt`Written by an agent`] as const)
+            : attribution === "automation"
+              ? ([BotIcon, gt`Sent by an automation`] as const)
+              : ([BotIcon, gt`Sent by T3 Code`] as const);
   return (
     <SharedTooltipTrigger
       render={
@@ -1070,6 +1079,7 @@ function QueuedRow(props: {
   readonly onMove: ((steps: -1 | 1) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly message: QueuedRunMessage | undefined;
+  readonly isAnswer: boolean;
   readonly position: number;
   readonly total: number;
   readonly previewText: string;
@@ -1161,7 +1171,9 @@ function QueuedRow(props: {
           <span aria-hidden className="me-0.5 flex-none text-muted-foreground tabular-nums">
             {props.position}
           </span>
-          {presentation ? <QueuedAuthorIcon attribution={presentation.attribution} /> : null}
+          {presentation ? (
+            <QueuedAuthorIcon attribution={presentation.attribution} isAnswer={props.isAnswer} />
+          ) : null}
           <QueuedSenderLabels presentation={presentation} agentTitle={senderTitle} />
           {props.thumbnails.length > 0 && line ? (
             <ImageIcon aria-hidden className="size-3 flex-none text-muted-foreground" />
