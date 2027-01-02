@@ -897,6 +897,10 @@ const make = Effect.gen(function* () {
           yield* bd.write({ folder, args: ["dolt", "remote", "add", remote.name, toDolt(url)] });
         }
       }
+      // A stop in between took the address away, and nothing else in the folder has it.
+      if (remotes.every(({ name: one }) => one === REMOTE)) {
+        yield* bd.write({ folder, args: ["dolt", "remote", "add", "origin", toDolt(url)] });
+      }
       yield* forget(name);
     }),
     forgetOthers: Effect.fn("BeadsGit.forgetOthers")(function* ({ owner, place }) {

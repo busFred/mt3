@@ -29,7 +29,7 @@ import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
-import { heldFor, inPlace, stopWaiting } from "./listSwap.ts";
+import { heldFor, inPlace } from "./listSwap.ts";
 import { listBytes, listOf, listsBelow, type NoteList, readList } from "./noteLists.ts";
 import { diskName, makeList, type Report, writesHere } from "./parts.ts";
 
@@ -116,7 +116,7 @@ const make = Effect.gen(function* () {
     if (!hasProgram) return trouble("The program bd (beads) is not on this machine.");
     const isOfPlace =
       list !== null &&
-      list.isOnDisk === (book.place.kind !== "server") &&
+      (yield* books.isOfPlace(book, list)) &&
       !(yield* move.isLeftOver(book, list).pipe(Effect.orElseSucceed(() => false)));
     if (!isOfPlace) {
       return book.place.kind === "machine"
@@ -365,12 +365,9 @@ const make = Effect.gen(function* () {
   const stop: Beads["Service"]["stop"] = Effect.fn("Beads.stop")(
     function* (bookId) {
       const book = yield* books.get(bookId);
-      const { folder, list } = yield* books.here(book);
+      const { list } = yield* books.here(book);
       if (list !== null && book.place.kind !== "machine") {
         yield* (book.place.kind === "git" ? git : servers).stop(book, list.folder);
-      }
-      if (list === null && folder !== null) {
-        yield* stopWaiting(folder).pipe(Effect.provideContext(files));
       }
       yield* books.keepFolder(bookId, null);
     },

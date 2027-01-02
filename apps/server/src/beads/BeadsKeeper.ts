@@ -45,7 +45,7 @@ import * as BeadsKeys from "./BeadsKeys.ts";
 import * as BeadsSecrets from "./BeadsSecrets.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
-import { letMainCopy, onlyRead, withoutRules } from "./serverRules.ts";
+import { everybodyWrites, letMainCopy, mainCopied, onlyRead } from "./serverRules.ts";
 import { makeServerFolders } from "./serverFolders.ts";
 
 /** A book's database, and the move that asks. */
@@ -125,6 +125,8 @@ const Made = Schema.Struct({
   serverId: BeadsServerId,
   database: Schema.String,
   move: Schema.String,
+  /** Said by the server. Until then somebody else may have made the database of this name. */
+  isMade: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** The move did not work out. */
   isUnwanted: Schema.Boolean,
 });
@@ -254,16 +256,25 @@ const make = Effect.gen(function* () {
         : state,
     );
   });
+  /**
+   * Dolt keeps what was deleted until all of it is purged at once. So that is done only when nothing of
+   * somebody else is there, who could still bring it back.
+   */
+  const purge = Effect.fn("BeadsKeeper.purge")(function* (admin: Dolt.DoltLogin, database: string) {
+    const { message } = yield* Effect.flip(dolt.ask(admin, ["CALL DOLT_UNDROP()"]));
+    if (/can be undropped: (.+)$/.exec(message)?.[1]?.trim() !== database) return;
+    yield* dolt.ask(admin, ["CALL DOLT_PURGE_DROPPED_DATABASES()"]);
+  });
   const discard: BeadsKeeper["Service"]["discard"] = Effect.fn("BeadsKeeper.discard")(
     function* (at) {
       const { serverId, database } = at;
       const admin = yield* adminOf(serverId);
+      yield* dolt.ask(admin, [`DROP DATABASE IF EXISTS ${Dolt.named(database)}`]);
+      if (yield* isOwn(serverId)) yield* purge(admin, database).pipe(Effect.ignore);
+      // After the database: as long as that is there, these notes can be set up again with this key.
       yield* fs
         .remove(keys.keeperFolder(serverId, database), { recursive: true, force: true })
         .pipe(Effect.ignore);
-      yield* dolt.ask(admin, [`DROP DATABASE IF EXISTS ${Dolt.named(database)}`]);
-      // Dolt keeps a deleted one. Here only mt3 deletes any, and only such as this.
-      if (yield* isOwn(serverId)) yield* dolt.ask(admin, ["CALL DOLT_PURGE_DROPPED_DATABASES()"]);
       yield* giveUp(admin, at);
     },
   );
@@ -308,7 +319,6 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-      const isHeld = (yield* readState).held[keyOf(at)] !== undefined;
       yield* changeState(({ held, made }) => ({
         held: without(held, keyOf(at)),
         made:
@@ -316,45 +326,59 @@ const make = Effect.gen(function* () {
             ? made
             : {
                 ...made,
-                [keyOf(at)]: { bookId, serverId, database, move: copy.move, isUnwanted: false },
+                [keyOf(at)]: {
+                  bookId,
+                  serverId,
+                  database,
+                  move: copy.move,
+                  isMade: false,
+                  isUnwanted: false,
+                },
               },
       })).pipe(Effect.onError(() => Effect.ignore(giveUp(admin, at), { log: true })));
-      return isHeld;
     }).pipe(Effect.uninterruptible, deciding.withPermits(1));
 
-    const isHeld = yield* claim;
+    yield* claim;
     const keeper = keys.keeperFolder(serverId, database);
-    /** Only what this very call made is taken away again. Somebody without mt3 takes no login first. */
+    /** Only what the server said that this call made is taken away again. */
     let isMade = false;
     return yield* Effect.gen(function* () {
       if (yield* hasDatabase) return yield* isTaken;
-      isMade = true;
-      const create = `CREATE DATABASE ${Dolt.named(database)}`;
       yield* dolt
         .ask(
           admin,
           [
-            // Somebody deleted the one of that name by hand, and its rules would hold for the new one.
-            ...(isHeld
-              ? [create, withoutRules(database), `DROP DATABASE ${Dolt.named(database)}`]
-              : []),
             copy === null
-              ? create
+              ? `CREATE DATABASE ${Dolt.named(database)}`
               : `CALL DOLT_BACKUP('restore', ${addressOf(copy.folder)}, ${Dolt.quoted(database)})`,
           ],
           { timeout: "10 minutes" },
         )
         .pipe(
-          Effect.catchIf(
-            ({ message }) => /exists/.test(message),
-            () => {
-              isMade = false;
-              return Effect.fail(isTaken);
-            },
+          Effect.tap(() => Effect.sync(() => (isMade = true))),
+          Effect.catch((error) =>
+            Effect.flatMap(
+              Effect.orElseSucceed(hasDatabase, () => true),
+              (isThere) =>
+                isThere
+                  ? fail(
+                      `${error.message} A database ${database} may be there now, of somebody else or half made. mt3 leaves it as it is. Look at it there, or choose another name.`,
+                      "exists",
+                    )
+                  : error,
+            ),
           ),
         );
+      if (copy !== null) {
+        yield* changeState((state) => {
+          const one = state.made[keyOf(at)];
+          return one === undefined
+            ? state
+            : { ...state, made: { ...state.made, [keyOf(at)]: { ...one, isMade: true } } };
+        });
+      }
       yield* dolt.ask(admin, [
-        withoutRules(database),
+        everybodyWrites(database),
         `GRANT ALL ON ${Dolt.named(database)}.* TO ${user}`,
       ]);
       yield* connectFolder({ database, prefix }, server, login, keeper);
@@ -416,7 +440,15 @@ const make = Effect.gen(function* () {
     const admin = yield* adminOf(serverId);
     const [databases] = yield* dolt.ask(admin, ["SHOW DATABASES"]);
     if (!databases?.some((row) => row.Database === database)) return;
-    yield* dolt.ask(admin, [withoutRules(database)]);
+    yield* dolt.ask(admin, [everybodyWrites(database)]);
+  });
+
+  /** mt3 was stopped while the server made it, so nobody knows whose the database is. */
+  const leave = Effect.fnUntraced(function* (one: typeof Made.Type) {
+    yield* giveUp(yield* adminOf(one.serverId), one);
+    yield* Effect.logWarning("A database that mt3 may not have made itself stays on the server", {
+      database: one.database,
+    });
   });
 
   /** Brings the servers in line with what is noted. Answers whether something is left to do. */
@@ -452,7 +484,7 @@ const make = Effect.gen(function* () {
       const isUsed = all.some((book) => book.id === one.bookId && isIn(book, one));
       if (isUsed) {
         yield* attempt(changeState((state) => ({ ...state, made: without(state.made, key) })));
-      } else if (one.isUnwanted) yield* attempt(discard(one));
+      } else if (one.isUnwanted) yield* attempt(one.isMade ? discard(one) : leave(one));
     }
     return isLeft;
   }).pipe(deciding.withPermits(1), Effect.withSpan("BeadsKeeper.settle"));
@@ -519,7 +551,7 @@ const make = Effect.gen(function* () {
         }),
       () =>
         dolt
-          .ask(admin, [withoutRules(database, admin.user)])
+          .ask(admin, [mainCopied(database, admin.user)])
           .pipe(Effect.retry({ times: 3 }), Effect.ignore({ log: true })),
     );
     const isThere = yield* fs
@@ -665,7 +697,13 @@ const make = Effect.gen(function* () {
           folder,
           move: request.move,
         }).pipe(Effect.ensuring(clear));
-        const sent = yield* links.send(from, { kind: "give", bookId: book.id, user, key });
+        const sent = yield* links.send(from, {
+          kind: "give",
+          bookId: book.id,
+          serverId: request.serverId,
+          user,
+          key,
+        });
         if (sent.outcome === "done") return done;
         yield* Effect.ignore(discard(request), { log: true });
         return sent.outcome === "unsent"

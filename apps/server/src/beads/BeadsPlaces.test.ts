@@ -16,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -38,9 +39,11 @@ import {
   settled,
   titles,
 } from "./beadsMachines.testkit.ts";
+import * as BeadsKeeper from "./BeadsKeeper.ts";
 import * as BeadsKeys from "./BeadsKeys.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
+import { readKey } from "./bookKeys.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
 
@@ -277,17 +280,12 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         );
         yield* app.note(book);
         const [folder, kept] = [yield* laptop.folder, yield* keeper.folder];
-        yield* settled(Effect.map(laptop.mover.old, (old) => old.length === 1)).pipe(
+        // Nothing of the connection is left, which had a key, and the file never moved.
+        yield* settled(Effect.map(fs.exists(`${folder}/.beads-old`), (isThere) => !isThere)).pipe(
           Effect.provide(laptop.services),
         );
         assert.strictEqual(yield* file(folder), "Of the user");
-        // With more than a connection in it, the old folder stays in sight, and without a key.
-        const [old] = yield* laptop.mover.old;
-        assert.strictEqual(yield* file(old!.folder), "Of the user");
-        const key = yield* fs
-          .readFileString(`${old!.folder}/.beads/.env`)
-          .pipe(Effect.orElseSucceed(() => ""));
-        assert.notMatch(key, /PASSWORD/);
+        assert.deepStrictEqual(yield* laptop.mover.old, []);
 
         // The other machine, which only follows.
         yield* settled(Effect.map(fs.exists(`${kept}/.beads/.env`), (isThere) => !isThere)).pipe(
@@ -303,6 +301,168 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         assert.strictEqual(yield* file(kept), "Of the user");
         assert.deepStrictEqual(yield* keeper.mover.old, []);
         yield* keeper.machine.run(kept, ["create", "Goes on"]);
+      }).pipe(Effect.scoped),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "goes from one server to another with a database of the same name, on every machine",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld();
+        const one = yield* start(yield* makeMachine(world));
+        const two = yield* start(yield* makeMachine(world));
+        const app = makeApp([one, two]);
+        const [first, second] = [yield* app.runServer(one), yield* app.runServer(two)];
+        const at = (serverId: string) => ({ kind: "server", serverId }) as const;
+        yield* app.note(
+          (yield* one.beads.setUp({ owner, ...names, place: at(first) }, quiet)).book,
+        );
+        yield* two.beads.connect(bookId, quiet);
+        const [here, there] = [yield* one.folder, yield* two.folder];
+        yield* one.machine.run(here, ["create", "From before"]);
+        const keyOf = (folder: string) =>
+          Effect.map(readKey(folder), (key) => Redacted.value(key!));
+        const oldKey = yield* keyOf(here);
+
+        const ids = [yield* one.books.machineId, yield* two.books.machineId] as const;
+        let asked = 0;
+        for (const id of ids) {
+          const receive = world.links.get(id)!;
+          world.links.set(id, (from, request) => {
+            if (request.kind === "want") asked += 1;
+            return receive(from, request);
+          });
+        }
+        const { book } = yield* two.beads.withBook(bookId, (now) =>
+          two.mover.move(now, { place: at(second), database: "garden", old: "keep" }, quiet),
+        );
+        // The other machine has not heard of it, and would take the key for the one it has.
+        const early = yield* Effect.result(
+          two.servers.giveKey({ ...(yield* two.books.get(bookId)), ...book }, ids[0]),
+        );
+        assert.strictEqual(early._tag, "Failure");
+        assert.strictEqual(yield* keyOf(here), oldKey);
+        yield* app.note(book);
+        yield* two.servers.giveKey(yield* two.books.get(bookId), ids[0]);
+        const state = yield* Effect.map(Stream.runHead(one.beads.overview), Option.getOrThrow);
+        assert.notStrictEqual(state.books[0]?.state, "trouble");
+        yield* one.beads.connect(bookId, quiet).pipe(
+          // It may have followed by itself already.
+          Effect.catchIf(
+            ({ failure }) => failure === "exists",
+            () => Effect.void,
+          ),
+        );
+        for (const { books } of [one, two]) for (let i = 0; i < 20; i += 1) yield* books.changed;
+        const isFree = (machine: Running, folder: string) =>
+          machine.machine
+            .attempt(folder, ["create", "Afterwards"])
+            .pipe(Effect.map(({ isDone }) => isDone));
+        yield* settled(isFree(two, there)).pipe(Effect.provide(two.services));
+        assert.isTrue(yield* isFree(one, here));
+        assert.deepStrictEqual(titles(yield* one.machine.notes(here)), [
+          "Afterwards",
+          "Afterwards",
+          "From before",
+        ]);
+        assert.deepStrictEqual(yield* one.machine.notes(here), yield* two.machine.notes(there));
+        assert.notStrictEqual(yield* keyOf(here), oldKey);
+        assert.strictEqual(yield* keyOf(here), yield* keyOf(there));
+        assert.isAtMost(asked, 2);
+      }).pipe(Effect.scoped),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "leaves a database that somebody else makes in the same moment",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const keeperMachine = yield* makeMachine();
+        const keeper = yield* start(keeperMachine);
+        const app = makeApp([keeper]);
+        const serverId = yield* app.runServer(keeper);
+        const place = { kind: "server", serverId } as const;
+        const dolt = Context.get(keeper.services, Dolt.Dolt);
+        const keeping = Context.get(keeper.services, BeadsKeeper.BeadsKeeper);
+        const admin = yield* Context.get(keeper.services, DoltServer.DoltServer).admin;
+        // Runs the real program, and something else before the statement that is waited for.
+        const program = keeperMachine.at("t3", "tools", "dolt", Dolt.DOLT_VERSION, "dolt");
+        const real = yield* fs.realPath(program);
+        const whenever = Effect.fn(function* (statement: string, before: string) {
+          yield* fs.remove(program);
+          yield* fs.writeFileString(
+            program,
+            `#!/bin/sh
+said=$(cat)
+case "$said" in *"${statement}"*) ${before} ;; esac
+printf '%s\n' "$said" | "${real}" "$@"
+`,
+            { mode: 0o755 },
+          );
+        });
+        const somebody = (name: string) =>
+          `printf '%s\n' "CREATE DATABASE ${name}; CREATE TABLE ${name}.t (i INT PRIMARY KEY); INSERT INTO ${name}.t VALUES (7);" | "${real}" "$@" >/dev/null`;
+        const setUp = (database: string) =>
+          keeper.servers.setUp({ owner, database, prefix: "garden", place, folder: null }, quiet);
+        const isThere = (name: string) =>
+          Effect.map(dolt.ask(admin, [`SELECT i FROM ${name}.t`]), ([rows]) =>
+            assert.deepStrictEqual(rows, [{ i: "7" }]),
+          );
+
+        yield* whenever("CREATE DATABASE \\`plum\\`", somebody("plum"));
+        const made = yield* Effect.flip(setUp("plum"));
+        assert.match(made.message, /mt3 leaves it as it is/);
+        yield* isThere("plum");
+
+        // A copy that comes with a move.
+        const { book } = yield* keeper.beads.setUp({ owner, ...names, place: machine }, quiet);
+        yield* app.note(book);
+        yield* keeperMachine.run(yield* keeper.folder, ["create", "Water the beans"]);
+        yield* whenever("'restore'", somebody("pear"));
+        yield* Effect.flip(
+          keeper.beads.withBook(bookId, (now) =>
+            keeper.mover.move(now, { place, database: "pear", old: "delete" }, quiet),
+          ),
+        );
+        yield* isThere("pear");
+        // Ends in the middle: nobody knows whose the database is.
+        const heldPath = keeperMachine.at("t3", "userdata", "beads-server", "moves.json");
+        const one = { bookId, serverId, database: "pear", move: "m", isUnwanted: true };
+        yield* fs.writeFileString(
+          heldPath,
+          JSON.stringify({ held: {}, made: { [`${serverId}/pear`]: one } }),
+        );
+        yield* keeping.takeBack({ bookId, serverId, database: "pear", move: "m" });
+        yield* isThere("pear");
+
+        // What another one deleted can still be brought back, and a key stays as long as its notes.
+        yield* dolt.ask(admin, ["CREATE DATABASE keepsake", "DROP DATABASE keepsake"]);
+        const fig = { bookId, serverId, database: "fig" };
+        yield* keeping.make(fig, "garden");
+        yield* whenever("DROP DATABASE", "exit 1");
+        yield* Effect.flip(keeping.discard(fig));
+        const key = keeperMachine.at("t3", "userdata", "beads-server", "books", serverId, "fig");
+        assert.isNotNull(yield* readKey(key));
+        yield* whenever("nothing", ":");
+        yield* keeping.discard(fig);
+        assert.isNull(yield* readKey(key));
+        yield* dolt.ask(admin, ["CALL DOLT_UNDROP('keepsake')"]);
+
+        // Rules of whoever runs the server are theirs.
+        const rules = Effect.map(
+          dolt.ask(admin, ["SELECT user, permissions FROM plum.dolt_branch_control"]),
+          ([rows]) => JSON.stringify(rows),
+        );
+        yield* dolt.ask(admin, [
+          "INSERT INTO plum.dolt_branch_control VALUES ('plum', '%', 'visitor', '%', 'read')",
+        ]);
+        assert.include(yield* rules, "visitor");
+        const held = { bookId, serverId, database: "plum", move: "held" };
+        yield* keeping.hold(held);
+        yield* keeping.letGo(held, false);
+        assert.include(yield* rules, "visitor");
       }).pipe(Effect.scoped),
     together,
   );

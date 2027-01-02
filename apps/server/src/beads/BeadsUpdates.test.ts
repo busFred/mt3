@@ -217,7 +217,11 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
         yield* updates.versions({ look: false });
         assert.strictEqual(machine.asked.length, asked, "asks GitHub once, not at each look");
 
+        // Somebody kept one by hand.
+        yield* fs.writeFileString(`${machine.own}.old`, "mine");
         yield* updates.install({ version: "9.2.0" }, quiet);
+        assert.strictEqual(yield* fs.readFileString(`${machine.own}.old`), "mine");
+        yield* fs.remove(`${machine.own}.old`);
         assert.deepStrictEqual(yield* bd.find, {
           version: "9.2.0",
           path: machine.own,
@@ -357,7 +361,19 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsUpdates", (it)
           yield* fs.copyFile(real!, first.own);
           const { toChange, copyBytes } = yield* updates.versions({ look: false });
           assert.sameMembers([...toChange], [alone.record.id, shared.record.id]);
+          // The copy of a try that broke off, from before anything was changed.
+          const { latest_schema_migration: before } = decodeProgram(
+            NodeChildProcess.spawnSync(older!, ["version", "--json"], {
+              encoding: "utf8",
+              env: { HOME: NodeOS.tmpdir(), BD_DISABLE_METRICS: "1" },
+            }).stdout,
+          );
+          const earlier = path.join(alone.folder, ".beads", `before-v${before}`);
+          yield* fs.makeDirectory(earlier);
+          yield* fs.writeFileString(path.join(earlier, "kept"), "first");
           yield* updates.changeStorage(alone.record, { copy: true }, quiet);
+          assert.strictEqual(yield* fs.readFileString(path.join(earlier, "kept")), "first");
+          yield* updates.deleteCopy({ bookId: alone.record.id, folder: earlier });
           yield* updates.changeStorage(shared.record, { copy: false }, quiet);
           assert.deepStrictEqual((yield* updates.versions({ look: false })).toChange, []);
           for (const one of [alone, shared]) {

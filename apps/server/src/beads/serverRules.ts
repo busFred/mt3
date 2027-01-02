@@ -13,5 +13,8 @@ export const onlyRead = (database: string) =>
 /** Dolt copies a database only for a login that may write to it. */
 export const letMainCopy = (database: string, user: string) =>
   `INSERT IGNORE INTO ${rulesOf(database)} VALUES (${pattern(database)}, '%', ${quoted(user)}, '%', 'write')`;
-export const withoutRules = (database: string, user?: string) =>
-  `DELETE FROM ${rulesOf(database)} WHERE \`database\` = ${pattern(database)}${user === undefined ? "" : ` AND user = ${quoted(user)}`}`;
+const without = (database: string, user: string, permissions: string) =>
+  `DELETE FROM ${rulesOf(database)} WHERE \`database\` = ${pattern(database)} AND branch = '%' AND user = ${quoted(user)} AND host = '%' AND permissions = '${permissions}'`;
+/** Only the very rows from above: the others are of whoever runs the server. */
+export const everybodyWrites = (database: string) => without(database, "%", "read");
+export const mainCopied = (database: string, user: string) => without(database, user, "write");

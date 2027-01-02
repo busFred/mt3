@@ -15,6 +15,7 @@ const Connection = Schema.fromJsonString(
   Schema.Struct({
     dolt_server_user: Schema.optional(Schema.String),
     dolt_server_host: Schema.optional(Schema.String),
+    dolt_server_port: Schema.optional(Schema.Number),
     dolt_database: Schema.optional(Schema.String),
   }),
 );
@@ -23,11 +24,17 @@ const Connection = Schema.fromJsonString(
 export const readConnection = Effect.fn("beads.readConnection")(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const settings = yield* fs
+    .readFileString(path.join(folder, ".beads", "config.yaml"))
+    .pipe(Effect.orElseSucceed(() => ""));
+  // Where `bd` wants it now. Lists from before have it in the other file.
+  const port = /^\s*(?:dolt\.)?port:\s*["']?(\d+)/m.exec(settings)?.[1];
   return yield* fs.readFileString(path.join(folder, ".beads", "metadata.json")).pipe(
     Effect.flatMap(Schema.decodeEffect(Connection)),
     Effect.map((found) => ({
       user: found.dolt_server_user ?? null,
       host: found.dolt_server_host ?? null,
+      port: port === undefined ? (found.dolt_server_port ?? null) : Number(port),
       database: found.dolt_database ?? null,
     })),
     Effect.orElseSucceed(() => null),

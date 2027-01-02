@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -25,7 +26,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import type { Login } from "./BeadsSecrets.ts";
-import { readConnection, readLogin, writeKey } from "./bookKeys.ts";
+import { readConnection, readKey, readLogin, writeKey } from "./bookKeys.ts";
 
 export type KeySent =
   | PeerLinkBeadsKeyResponse
@@ -116,7 +117,10 @@ const make = Effect.gen(function* () {
   const waitingPath = path.join(root, "waiting.json");
   const writing = yield* Semaphore.make(1);
   /** Only in memory: `bd` has to make `.beads` before a key can lie there unseen by Git. */
-  const received = new Map<BeadsBookId, Login>();
+  const received = new Map<BeadsBookId, { readonly place: string; readonly login: Login }>();
+  /** A book that moved can have a database of the same name on another server, with another key. */
+  const placeOf = ({ place, database }: BookRecord) =>
+    place.kind === "server" ? `${place.serverId}/${database}` : "";
   /** Books that move to a server right now. No entry names that place yet. */
   const awaited = new Map<BeadsBookId, { readonly from: EnvironmentId; login: Login | null }>();
 
@@ -133,7 +137,7 @@ const make = Effect.gen(function* () {
     const own = yield* ownLogin(book);
     if (own !== null) return own;
     const { list } = yield* books.here(book);
-    return list === null || list.isOnDisk || list.database !== book.database
+    return list === null || list.isOnDisk || !(yield* books.isOfPlace(book, list))
       ? null
       : yield* readLogin(list.folder).pipe(Effect.provideContext(files));
   });
@@ -143,7 +147,9 @@ const make = Effect.gen(function* () {
     { user, key }: Login,
     machine: EnvironmentId,
   ) {
-    const sent = yield* links.send(machine, { kind: "give", bookId: book.id, user, key });
+    if (book.place.kind !== "server") return yield* failed("These notes are on no server.");
+    const { serverId } = book.place;
+    const sent = yield* links.send(machine, { kind: "give", bookId: book.id, serverId, user, key });
     yield* Effect.logInfo("The key of a book was sent to another of the user's machines", {
       to: machine,
       bookId: book.id,
@@ -154,7 +160,7 @@ const make = Effect.gen(function* () {
   });
 
   const changeWaiting = (change: (waiting: Waiting) => Waiting) =>
-    readWaiting.pipe(
+    waitingSaved.pipe(
       Effect.map(change),
       Effect.flatMap(encodeWaiting),
       Effect.flatMap((contents) => writeFileStringAtomically({ filePath: waitingPath, contents })),
@@ -164,10 +170,11 @@ const make = Effect.gen(function* () {
       ),
       writing.withPermits(1),
     );
-  const readWaiting = fs.readFileString(waitingPath).pipe(
-    Effect.flatMap(decodeWaiting),
-    Effect.orElseSucceed((): Waiting => ({})),
-  );
+  const waitingSaved = Effect.gen(function* () {
+    if (!(yield* fs.exists(waitingPath))) return {} satisfies Waiting;
+    return yield* Effect.flatMap(fs.readFileString(waitingPath), decodeWaiting);
+  });
+  const readWaiting = waitingSaved.pipe(Effect.orElseSucceed((): Waiting => ({})));
   const noLongerWaits = (bookId: BeadsBookId, machine: EnvironmentId) =>
     changeWaiting(({ [bookId]: machines = [], ...others }) => {
       const left = machines.filter((one) => one !== machine);
@@ -213,10 +220,12 @@ const make = Effect.gen(function* () {
   });
 
   const fetch: BeadsKeys["Service"]["fetch"] = Effect.fn("BeadsKeys.fetch")(function* (book) {
+    if (book.place.kind !== "server") return yield* failed("These notes are on no server.");
+    const { serverId } = book.place;
     const take = Effect.sync(() => {
-      const login = received.get(book.id);
+      const found = received.get(book.id);
       received.delete(book.id);
-      return login;
+      return found?.place === placeOf(book) ? found.login : undefined;
     });
     const before = yield* take;
     if (before !== undefined) return before;
@@ -225,12 +234,11 @@ const make = Effect.gen(function* () {
       Effect.map(({ everywhere }) => readBeadsServers(everywhere)),
       Effect.orElseSucceed(() => new Map<string, never>()),
     );
-    const keeper =
-      book.place.kind === "server" ? servers.get(book.place.serverId)?.keeper : undefined;
+    const keeper = servers.get(serverId)?.keeper;
     const others = (yield* links.machines)
       .filter((machine) => machine !== self && (machine === keeper || takesPart(book, machine)))
       .sort((left, right) => Number(right === keeper) - Number(left === keeper));
-    const request = { kind: "want", bookId: book.id, machine: self } as const;
+    const request = { kind: "want", bookId: book.id, serverId, machine: self } as const;
     let why: string | null = null;
     for (const machine of others) {
       let sent = yield* links.send(machine, request);
@@ -271,7 +279,10 @@ const make = Effect.gen(function* () {
         }
       }
       const book = (yield* books.all).find(({ id }) => id === request.bookId);
-      if (book === undefined || book.place.kind !== "server") return refused("no_book");
+      // One of the two may not have heard of a move yet.
+      if (book?.place.kind !== "server" || book.place.serverId !== request.serverId) {
+        return refused("no_book");
+      }
       if (request.kind === "want") {
         if (request.machine !== from) return refused("not_own_machine");
         if (!takesPart(book, from)) return refused("takes_no_part");
@@ -288,14 +299,20 @@ const make = Effect.gen(function* () {
         return refused("takes_no_part");
       }
       const connected =
-        list !== null && !list.isOnDisk && list.database === book.database ? list.folder : null;
+        list !== null && !list.isOnDisk && (yield* books.isOfPlace(book, list))
+          ? list.folder
+          : null;
       if (connected !== null) {
         const connection = yield* readConnection(connected).pipe(Effect.provideContext(files));
         if (connection?.user !== user) return refused("other_login");
       }
       if (key === undefined) return { outcome: "ready" } as const;
-      if (connected === null) received.set(book.id, { user, key });
+      if (connected === null) received.set(book.id, { place: placeOf(book), login: { user, key } });
       else {
+        const before = yield* readKey(connected).pipe(Effect.provideContext(files));
+        if (before !== null && Redacted.value(before) === Redacted.value(key)) {
+          return { outcome: "done" } as const;
+        }
         yield* writeKey(connected, key).pipe(Effect.provideContext(files));
         yield* books.changed;
       }

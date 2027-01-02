@@ -117,7 +117,7 @@ const make = Effect.gen(function* () {
     }
     const { list } = yield* books.here(book);
     // In a folder without a list bd takes the next one above it.
-    if (list === null || list.isOnDisk !== (book.place.kind !== "server")) {
+    if (list === null || !(yield* books.isOfPlace(book, list))) {
       return { ...notes, reach: { missing: "notSetUp" } } satisfies AgentNotes;
     }
     const found = yield* resolveCommandPath("bd", { env: yield* HostProcess.Environment }).pipe(

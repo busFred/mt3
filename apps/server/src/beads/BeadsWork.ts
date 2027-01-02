@@ -213,7 +213,7 @@ const make = Effect.gen(function* () {
       // Another machine has them, or this one is not connected yet: the page of the book says so.
       if (!takesPart(book, yield* books.machineId)) return null;
       const { list } = yield* books.here(book);
-      if (list === null) return null;
+      if (list === null || !(yield* books.isOfPlace(book, list))) return null;
       return yield* bd.read({ folder: list.folder, args: LIST_WORK }, ListedWork);
     }),
     bookOf: books.ofThread,

@@ -12,6 +12,8 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { KEY_VARIABLE } from "./bookKeys.ts";
+
 /** bd's own: with this file in a list it refuses each write, says why, and goes on reading. */
 const MARKER = "MIGRATION-FREEZE";
 const METADATA = "metadata.json";
@@ -21,8 +23,36 @@ const OLD = ".beads-old";
 
 export const MOVING = "mt3 is moving these notes. Try again in a few minutes, or start mt3.";
 export const ONLY_TO_READ = "These notes are only to read now. Leave this file where it is.";
+/** A folder is known by this text too, so another wording would leave those from before held for good. */
 const ELSEWHERE =
-  "These notes are in another place now, which mt3 does not have here yet. Open them in its settings.";
+  "The notes that were here are not used here any more, so nothing can be written in this folder. To have notes here, set them up or connect them in the settings of mt3. To use bd here without mt3, delete MIGRATION-FREEZE and metadata.json in .beads first.";
+
+/** What `bd` has of one list in one place, as its own `.gitignore` names it: data, keys, locks, state. */
+const OF_A_LIST =
+  /^(?:MIGRATION-FREEZE|metadata\.json|config\.yaml|redirect|last-touched|last_pull|\.local_version|\.env|\.beads-credential-key|backup|embeddeddolt|proxieddb|dolt|dolt-(?:pprof|backup\.json|backup-state\.json|mode-migration\.json|config\.log|server-config\.yaml|server\..+)|daemon\..+|bd\.sock(?:\.startlock)?|\.exclusive-lock|(?:sync|push|export)-state\.json|export-state|ephemeral\.sqlite3(?:-\w+)?|.+\.corrupt\.backup|.*\.lock(?:\.info)?|\.auto-import-issues\.jsonl|proxied_server_client_info\.json|http_(?:target|local_metadata)\.json|.*root_password.*|.*\.bd_.+_noticed.*|.+\.db(?:-journal|-wal|-shm)?|db\.sqlite)$/;
+/** `bd init` writes them too, but those of the folder can be the user's by now. */
+const GENERATED = /^(?:\.gitignore|README\.md)$/;
+/** What `bd` and mt3 write into `config.yaml`, and mt3 into `.env`. */
+const OF_BD = /^(?:\s*$|\s*#|\s+|(?:sync|no-git-ops|backup|dolt|issue[-_]prefix)\b)/;
+const KEY_LINE = new RegExp(`^(?:\\s*$|\\s*#|${KEY_VARIABLE}=)`);
+
+export const isOfList = (name: string) => OF_A_LIST.test(name);
+
+/** Whether the settings of a list hold lines of the user's own, which only this folder has. */
+export const hasUserSettings = Effect.fn("beads.hasUserSettings")(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const [name, known] of [
+    ["config.yaml", OF_BD],
+    [".env", KEY_LINE],
+  ] as const) {
+    const text = yield* fs
+      .readFileString(path.join(folder, ".beads", name))
+      .pipe(Effect.orElseSucceed(() => ""));
+    if (text.split(/\r?\n/).some((line) => !known.test(line))) return true;
+  }
+  return false;
+});
 
 const failed = (message: string) => () => new BeadsError({ failure: "failed", message });
 
@@ -68,7 +98,9 @@ export const folderBeside = Effect.fn("beads.folderBeside")(
     const path = yield* Path.Path;
     const root = path.join(folder, OLD);
     yield* fs.makeDirectory(root, { recursive: true });
-    yield* fs.writeFileString(path.join(root, ".gitignore"), "*\n");
+    const ignore = path.join(root, ".gitignore");
+    // Somebody may have put a list aside there by hand.
+    if (!(yield* fs.exists(ignore))) yield* fs.writeFileString(ignore, "*\n");
     const day = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
     return yield* fs.makeTempDirectory({ directory: root, prefix: `${prefix}-${day}-` });
   },
@@ -104,14 +136,32 @@ const rename = Effect.fnUntraced(function* (from: string, to: string) {
   );
 });
 
-const moveAll = Effect.fnUntraced(function* (from: string, to: string) {
+/** What belongs to the folder itself, such as the user's `PRIME.md`, is never moved. */
+const moveList = Effect.fnUntraced(function* (
+  from: string,
+  to: string,
+  isIt: (name: string) => boolean = isOfList,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.join(to, ".beads"), { recursive: true });
   for (const name of yield* fs.readDirectory(path.join(from, ".beads"))) {
-    if (name === MARKER || name === METADATA) continue;
+    if (name === MARKER || name === METADATA || !isIt(name)) continue;
     yield* rename(path.join(from, ".beads", name), path.join(to, ".beads", name));
   }
+});
+/** A later `bd` may have files that are not known here. What a whole new list has of them is the list's. */
+const likeIn = Effect.fnUntraced(function* (whole: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const names = new Set(yield* fs.readDirectory(path.join(whole, ".beads")));
+  return (name: string) => isOfList(name) || (names.has(name) && !GENERATED.test(name));
+});
+
+/** Whole or not at all: after a stop it would be put back in the place of the good one. */
+const copyMetadata = Effect.fnUntraced(function* (from: string, to: string) {
+  const fs = yield* FileSystem.FileSystem;
+  yield* writeFileStringAtomically({ filePath: to, contents: yield* fs.readFileString(from) });
 });
 
 /** How far a swap got. Noted before the files move, so one that broke off can go back. */
@@ -132,12 +182,13 @@ export const swapLists = Effect.fn("beads.swapLists")(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const metadata = (of: string) => path.join(of, ".beads", METADATA);
+    const isIt = yield* likeIn(fresh);
     yield* note("away");
     yield* fs.makeDirectory(path.join(old, ".beads"), { recursive: true });
-    yield* fs.copyFile(metadata(folder), metadata(old));
-    yield* moveAll(folder, old);
+    yield* copyMetadata(metadata(folder), metadata(old));
+    yield* moveList(folder, old, isIt);
     yield* note("in");
-    yield* moveAll(fresh, folder);
+    yield* moveList(fresh, folder, isIt);
     yield* rename(metadata(fresh), metadata(folder));
     yield* note("done");
   },
@@ -155,12 +206,12 @@ export const swapBack = Effect.fn("beads.swapBack")(
     const path = yield* Path.Path;
     const metadata = path.join(old, ".beads", METADATA);
     if (stage !== "away") {
-      yield* moveAll(folder, fresh);
+      yield* moveList(folder, fresh, yield* likeIn(old));
       // From here on everything in the folder is of the old list again.
       yield* note("away");
     }
     if (!(yield* fs.exists(path.join(old, ".beads")))) return;
-    yield* moveAll(old, folder);
+    yield* moveList(old, folder, () => true);
     if (yield* fs.exists(metadata)) {
       yield* rename(metadata, path.join(folder, ".beads", METADATA));
     }
@@ -176,6 +227,17 @@ const encodeMetadata = Schema.encodeEffect(Metadata);
 export const isWaiting = (folder: string) =>
   Effect.map(heldFor(folder), (reason) => reason === ELSEWHERE);
 
+/** Without the settings of its server, `bd` would start an empty one of its own in the folder. */
+const writeWaiting = Effect.fnUntraced(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const filePath = path.join(folder, ".beads", METADATA);
+  const before = yield* fs.readFileString(filePath).pipe(Effect.flatMap(decodeMetadata));
+  if ((before.dolt_mode ?? "embedded") === "embedded") return;
+  const contents = yield* encodeMetadata({ ...before, dolt_mode: "embedded" });
+  yield* writeFileStringAtomically({ filePath, contents });
+});
+
 /**
  * Takes the notes out of a held list. What stays has `bd` neither read nor write here, nor in the folders
  * above, until `inPlace` puts other notes in. Called again after a stop, it goes on.
@@ -185,34 +247,36 @@ export const putAside = Effect.fn("beads.putAside")(
     if (yield* isWaiting(folder)) return;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const [from, to] = [path.join(folder, ".beads"), path.join(old, ".beads")];
-    const metadata = path.join(from, METADATA);
-    yield* fs.makeDirectory(to, { recursive: true });
-    if (!(yield* fs.exists(path.join(to, METADATA)))) {
-      yield* fs.copyFile(metadata, path.join(to, METADATA));
+    const kept = path.join(old, ".beads", METADATA);
+    yield* fs.makeDirectory(path.dirname(kept), { recursive: true });
+    if (!(yield* fs.exists(kept))) {
+      yield* copyMetadata(path.join(folder, ".beads", METADATA), kept);
     }
-    const { dolt_mode: mode, ...settings } = yield* fs
-      .readFileString(path.join(to, METADATA))
-      .pipe(Effect.flatMap(decodeMetadata));
-    const isOnDisk = (mode ?? "embedded") === "embedded";
-    for (const name of yield* fs.readDirectory(from)) {
-      if (name === MARKER || name === METADATA) continue;
-      if (NOT_TAKEN.test(name)) yield* rename(path.join(from, name), path.join(to, name));
-      else if (isOnDisk) yield* fs.copy(path.join(from, name), path.join(to, name));
-    }
-    if (!isOnDisk) {
-      // Without the settings of its server, bd would start an empty one of its own here.
-      const contents = yield* encodeMetadata({ ...settings, dolt_mode: "embedded" });
-      yield* writeFileStringAtomically({ filePath: metadata, contents });
-    }
+    yield* writeWaiting(folder);
+    yield* moveList(folder, old);
     yield* hold(folder, ELSEWHERE);
   },
   Effect.mapError(failed("The old notes could not be put aside.")),
 );
 
+/** The same for a connection to a server, of which nothing has to be kept. */
+export const dropConnection = Effect.fn("beads.dropConnection")(
+  function* (folder: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* hold(folder, ELSEWHERE);
+    yield* writeWaiting(folder);
+    for (const name of yield* fs.readDirectory(path.join(folder, ".beads"))) {
+      if (name === MARKER || name === METADATA || !isOfList(name)) continue;
+      yield* fs.remove(path.join(folder, ".beads", name), { recursive: true, force: true });
+    }
+  },
+  Effect.mapError(failed("The connection could not be taken out of its folder.")),
+);
+
 /**
  * Has `make` put a list into a folder. Where one was put aside, `make` gets a folder beside it, and the
- * list goes in only once it is whole.
+ * list goes in only once it is whole. Until the last step the folder waits, so a failure can be tried again.
  */
 export const inPlace = Effect.fn("beads.inPlace")(function* <A, E, R>(
   folder: string,
@@ -222,44 +286,21 @@ export const inPlace = Effect.fn("beads.inPlace")(function* <A, E, R>(
   const fresh = yield* folderBeside(folder, "new");
   return yield* Effect.gen(function* () {
     const made = yield* make(fresh);
-    yield* bringOwnFiles(folder, fresh);
     yield* fillIn(folder, fresh);
     return made;
   }).pipe(Effect.ensuring(Effect.ignore(removeBeside(fresh), { log: true })));
 });
 const fillIn = Effect.fn("beads.fillIn")(
   function* (folder: string, fresh: string) {
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const [from, to] = [path.join(fresh, ".beads"), path.join(folder, ".beads")];
-    for (const name of yield* fs.readDirectory(from)) {
-      if (name === MARKER || name === METADATA) continue;
-      yield* fs.remove(path.join(to, name), { recursive: true, force: true });
-    }
-    yield* moveAll(fresh, folder);
-    yield* rename(path.join(from, METADATA), path.join(to, METADATA));
+    // Locks of an agent's `bd`, or of a try that broke off. Notes are never in a folder that waits.
+    yield* moveList(folder, path.join(fresh, "before"));
+    yield* moveList(fresh, folder, yield* likeIn(fresh));
+    yield* rename(path.join(fresh, ".beads", METADATA), path.join(folder, ".beads", METADATA));
     yield* release(folder);
   },
   Effect.uninterruptible,
   Effect.mapError(failed("The notes could not be put into their folder.")),
-);
-
-const OF_NOBODY =
-  /^(?:MIGRATION-FREEZE|metadata\.json|\.gitignore|README\.md|.*\.lock(?:\.info)?)$/;
-/** Nothing comes here any more, so `bd` may use the folder as if it never had notes. */
-export const stopWaiting = Effect.fn("beads.stopWaiting")(
-  function* (folder: string) {
-    if (!(yield* isWaiting(folder))) return;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const beads = path.join(folder, ".beads");
-    const left = yield* fs.readDirectory(beads);
-    if (left.every((name) => OF_NOBODY.test(name)))
-      return yield* fs.remove(beads, { recursive: true });
-    yield* fs.remove(path.join(beads, METADATA), { force: true });
-    yield* release(folder);
-  },
-  Effect.mapError(failed("The folder of these notes could not be written.")),
 );
 
 /** The list with everything in it, for work that the held one must see nothing of. It is not held. */
@@ -275,20 +316,3 @@ export const copyList = Effect.fn("beads.copyList")(
   },
   Effect.mapError(failed("The notes could not be copied.")),
 );
-
-/** Of a list's folder, what the user or an agent put there and bd needs in the new one too. */
-export const bringOwnFiles = Effect.fn("beads.bringOwnFiles")(
-  function* (from: string, to: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const there = new Set(yield* fs.readDirectory(path.join(to, ".beads")));
-    for (const name of yield* fs.readDirectory(path.join(from, ".beads"))) {
-      if (there.has(name) || NOT_TAKEN.test(name)) continue;
-      yield* fs.copy(path.join(from, ".beads", name), path.join(to, ".beads", name));
-    }
-  },
-  Effect.mapError(failed("The files beside the notes could not be copied.")),
-);
-/** Belongs to one list in one place: its data, keys, locks and where it is sent. */
-const NOT_TAKEN =
-  /^(?:MIGRATION-FREEZE|metadata\.json|config\.yaml|backup|embeddeddolt|proxieddb|dolt.*|\.env|.*credential.*|.*key.*|.*lock.*|.*\.(?:pid|log|port|db)|\.local_version|last-touched|.*-state\.json|redirect)$/i;
