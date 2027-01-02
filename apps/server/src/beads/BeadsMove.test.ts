@@ -134,7 +134,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
           yield* Ref.set(isOver, true);
           const { written, refused } = yield* Fiber.join(agent);
           assert.isNotEmpty(refused);
-          for (const said of refused) assert.match(said, /mt3 is moving these notes/);
+          // The second one in the moment of the switch, when the folder is there and its data is not.
+          for (const said of refused) {
+            assert.match(said, /mt3 is moving these notes|no beads database found/);
+          }
 
           const after = yield* machine.notes(folder);
           assert.deepStrictEqual(titles(after), [...titles(before), ...written].sort());
