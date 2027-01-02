@@ -95,6 +95,11 @@ async function checkNothingMoves(desk: Desk) {
   await desk.open("pin-2");
   await desk.open("ask-1");
   await main.mouse.move(760, 300);
+  // A home that never ran has no saved list of models: until it comes, the button says so and is wider.
+  await desk.activePane().locator("form").getByText("Unavailable").waitFor({
+    state: "hidden",
+    timeout: 20_000,
+  });
   await desk.settle();
   await remember(main);
   const buttons = await main.evaluate(() =>
