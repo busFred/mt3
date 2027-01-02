@@ -350,8 +350,13 @@ const make = Effect.gen(function* () {
       `${DATA}:${DATA}`,
     ]);
     if (sent.code === 0) return true;
-    if (/non-fast-forward|fetch first|\[rejected\]|cannot lock ref/i.test(sent.stderr))
+    if (
+      /non-fast-forward|fetch first|cannot lock ref|incorrect old value|failed to update ref/i.test(
+        sent.stderr,
+      )
+    ) {
       return false;
+    }
     return yield* notReached(sent.stderr);
   });
 

@@ -10,6 +10,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { EnvironmentRpcStreamValue, EnvironmentStreamCommandRpcTag } from "../rpc/client.ts";
 import {
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcStreamCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
@@ -59,14 +60,21 @@ export function createBeadsEnvironmentAtoms<R, E>(
   const command = <TTag extends Parameters<typeof createEnvironmentRpcCommand>[1]["tag"]>(
     tag: TTag,
   ) => createEnvironmentRpcCommand(runtime, { label: `environment-command:${tag}`, tag });
+  const overview = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:beads:overview",
+    tag: WS_METHODS.beadsSubscribe,
+    // Agents write all the time, and the next look at the page counts anew.
+    idleTtlMs: 5_000,
+  });
   return {
-    overview: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:beads:overview",
-      tag: WS_METHODS.beadsSubscribe,
-      // Agents write all the time, and the next look at the page counts anew.
+    overview,
+    conflicts: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:beads:conflicts",
+      tag: WS_METHODS.beadsConflicts,
       idleTtlMs: 5_000,
+      // It says how many there are, and another number means other ones.
+      refreshTrigger: ({ environmentId }) => overview({ environmentId, input: {} }),
     }),
-    conflicts: command(WS_METHODS.beadsConflicts),
     goneNotes: command(WS_METHODS.beadsGoneNotes),
     serverState: command(WS_METHODS.beadsServerState),
     versions: command(WS_METHODS.beadsVersions),
