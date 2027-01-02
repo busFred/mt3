@@ -9,7 +9,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -35,7 +34,7 @@ import {
   titles,
 } from "./beadsMachines.testkit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
-import { folderBeside, hold, isWaiting, MOVING, swapLists } from "./listSwap.ts";
+import { folderBeside, hold, MOVING, swapLists } from "./listSwap.ts";
 
 /** A session of the group, and what it was called before. */
 const addSession = Effect.fn(function* ({
@@ -447,11 +446,11 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
         const second = yield* moveTo("second");
         yield* tell(second, 2, [one, two]);
 
-        const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+        /** Its notes are out of the folder, and those of the new place are not in it yet. */
         const putAside = ({ folder, services }: typeof two) =>
-          settled(isWaiting(folder).pipe(Effect.provideContext(files))).pipe(
-            Effect.provide(services),
-          );
+          settled(
+            Effect.map(fs.exists(`${folder}/.beads/embeddeddolt`), (isThere) => !isThere),
+          ).pipe(Effect.provide(services));
         yield* putAside(two);
         const write = two.machine.attempt(two.folder, ["create", "Too early"]);
         assert.isFalse((yield* write).isDone);

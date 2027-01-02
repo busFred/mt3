@@ -9,7 +9,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -36,7 +35,6 @@ import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
-import { isWaiting } from "./listSwap.ts";
 
 const owner = { kind: "group", id: "spring", name: "Spring work" } as const;
 const bookId = beadsBookId(owner);
@@ -257,8 +255,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         assert.notMatch(key, /PASSWORD/);
 
         // The other machine, which only follows.
-        const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-        yield* settled(isWaiting(kept).pipe(Effect.provideContext(files))).pipe(
+        yield* settled(Effect.map(fs.exists(`${kept}/.beads/.env`), (isThere) => !isThere)).pipe(
           Effect.provide(keeper.services),
         );
         assert.isFalse((yield* keeper.machine.attempt(kept, ["create", "Too early"])).isDone);
