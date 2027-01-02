@@ -60,6 +60,8 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useColumnPageMenu } from "../usePaneTabMenu";
 import { useTabLongWait, useTabNeedsYou } from "../WaitingTabs";
+import StatusPage from "../statusPage/StatusPage";
+import { isStatusPage } from "../statusPage/statusPageId";
 import { UpdateMark } from "./UpdateMark";
 import UpdatePage from "./UpdatePage";
 
@@ -420,15 +422,25 @@ export function ChatPages({
           data-workspace-focus-key={`panel:${shown.id}:${threadKey}`}
           className="flex min-h-0 min-w-0 flex-1 flex-col outline-none"
         >
-          <UpdatePage
-            key={shown.id}
-            threadRef={threadRef}
-            pageId={shown.page.id}
-            name={shown.page.name}
-            cwd={cwd}
-            visible={visible}
-            besideChat={isCover ? "covers" : "beside"}
-          />
+          {isStatusPage(shown.page.id) ? (
+            <StatusPage
+              key={shown.id}
+              threadRef={threadRef}
+              pageId={shown.page.id}
+              visible={visible}
+              besideChat={isCover ? "covers" : "beside"}
+            />
+          ) : (
+            <UpdatePage
+              key={shown.id}
+              threadRef={threadRef}
+              pageId={shown.page.id}
+              name={shown.page.name}
+              cwd={cwd}
+              visible={visible}
+              besideChat={isCover ? "covers" : "beside"}
+            />
+          )}
         </div>
       ) : (
         // A click in a tool of a side chat gives that side chat the keys. As in a group, the tool

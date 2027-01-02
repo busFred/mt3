@@ -238,6 +238,7 @@
     "./groupPins": "./src/groupPins.ts",
     "./beadsBooks": "./src/beadsBooks.ts",
     "./declinedNotes": "./src/declinedNotes.ts",
+    "./beadsWork": "./src/beadsWork.ts",
     "./everywhereAccounts": "./src/everywhereAccounts.ts",
     "./everywhereShortcuts": "./src/everywhereShortcuts.ts",
     "./everywhereMachines": "./src/everywhereMachines.ts",

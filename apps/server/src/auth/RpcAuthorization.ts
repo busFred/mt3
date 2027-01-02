@@ -128,6 +128,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.beadsServerState]: AuthFilesystemReadScope,
   [WS_METHODS.beadsVersions]: AuthFilesystemReadScope,
   [WS_METHODS.beadsTold]: AuthFilesystemReadScope,
+  [WS_METHODS.beadsWork]: AuthFilesystemReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,

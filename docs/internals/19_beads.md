@@ -59,6 +59,28 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
 - `bd` sends no author of a change: the events of an entry stay on the machine that wrote it.
 - `bd` wants a branch in a repository before its first push, so mt3 makes a commit.
 
+## The Status page
+
+[`statusPage/`](../../apps/web/src/components/statusPage) shows who works on what below a session or in a group.
+mt3 fills it in. Agents have no tool for it: what they write is their notes.
+
+- **The sessions make the tree, the notes only say what each one does.** So it works without `bd`, and a session
+  that forgot its notes still has its row. `startedBy` is the one answer to who stands below whom; side chats and
+  forks of the user are not helpers.
+- **A claim never counts as work.** It stays "in progress" for ever when its session dies, and its lease ends after
+  five minutes also for a session that works, as no agent sends heartbeats. Only the session tells whether work goes
+  on (`readClaim`). `bd reclaim` is never run.
+- **The state is the session list's** (`resolveThreadListStatus`). The page adds only what the list does not ask: a
+  session at rest is stuck, waiting or done, by its claim and by what stands below it. What a helper asks counts at
+  the helper, so a question is counted once.
+- Each machine answers `beads.work` for the books of its own sessions, and is given the ids of the whole tree: two
+  machines can share a book. The app merges the answers, and the later word about an entry wins.
+- `bd` starts at most every 15 seconds for a book, however many pages are open, and never while none is in sight.
+- It has the tab of an update page under an id of its own (`statusPageId.ts`), so moving, windows and reopening need
+  nothing new. The page of a group stands at the group's first session.
+- "Has no note of its work" needs a file change of the turn that runs, which only the server sees. Changes made by a
+  shell command do not count.
+
 ## Updating `bd`
 
 Tried with the official releases 1.3.4, 1.4.2 and 1.5.1, on one machine, in a repository and on a server.

@@ -5,7 +5,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { serverEnvironment } from "../../state/server";
 
 // Its own atom, so that a push of provider status does not draw every reply again.
-const figuresAndUpdatesEnabledAtom = Atom.family((environmentId: EnvironmentId | null) =>
+export const figuresAndUpdatesEnabledAtom = Atom.family((environmentId: EnvironmentId | null) =>
   Atom.make(
     (get) =>
       get(serverEnvironment.configValueAtom(environmentId))?.settings.figuresAndUpdatesEnabled ===

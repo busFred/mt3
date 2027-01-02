@@ -17,10 +17,17 @@ import * as BeadsTold from "./BeadsTold.ts";
 import * as BeadsUpdates from "./BeadsUpdates.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
+import * as BeadsWork from "./BeadsWork.ts";
 
 export const layer = Beads.layer.pipe(
   Layer.provideMerge(
-    Layer.mergeAll(BeadsMove.layer, BeadsConflicts.layer, BeadsUpdates.layer, BeadsTold.layer),
+    Layer.mergeAll(
+      BeadsMove.layer,
+      BeadsConflicts.layer,
+      BeadsUpdates.layer,
+      BeadsTold.layer,
+      BeadsWork.layer,
+    ),
   ),
   Layer.provideMerge(Layer.mergeAll(BeadsGit.layer, BeadsServers.layer, BeadsAuthors.layer)),
   Layer.provideMerge(Layer.mergeAll(BeadsKeys.layer, DoltServer.layer)),

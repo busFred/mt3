@@ -55,6 +55,7 @@ import { useNotesInUse } from "../../settingsWindow/beads/GoneNotesChoice";
 import { notesOfPlace } from "../../settingsWindow/beads/notesOwners";
 import { settingsWindowLink } from "../../settingsWindow/link";
 import { ThreadGroupIcon } from "../ProjectFavicon";
+import { GroupStatusMenuItem } from "../statusPage/GroupStatusMenuItem";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
@@ -752,6 +753,7 @@ export function SidebarThreadGroup(props: {
             <PencilIcon />
             <T>Edit group</T>
           </MenuItem>
+          <GroupStatusMenuItem groupId={group.id} environmentId={environmentId} />
           <GroupNotesMenu group={group} />
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("dissolve")}>
             <UngroupIcon />

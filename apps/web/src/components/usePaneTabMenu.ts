@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { SessionUpdateRow } from "@t3tools/contracts/sessionUpdates";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -39,7 +40,13 @@ import {
   type ToolTab,
 } from "../chatPaneLayout.logic";
 import { contextMenuSourceOf } from "../contextMenuSource";
-import { columnTabId, isPreviewTab, isSideChatTab, type PageColumn } from "../pageColumn.logic";
+import {
+  columnTabId,
+  isPageTab,
+  isPreviewTab,
+  isSideChatTab,
+  type PageColumn,
+} from "../pageColumn.logic";
 import { readLocalApi } from "../localApi";
 import { isPreviewSupportedInRuntime, readThreadPreviewState } from "../previewStateStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -57,6 +64,7 @@ import { previewBridge } from "./preview/previewBridge";
 import { previewTabIdOf, tabMuteMenuItem } from "./RightPanelTabs";
 import { useAddBrowserTab } from "./toolTab/useAddBrowserTab";
 import { useToolSurface } from "./toolTab/toolTabLabel";
+import { isStatusPage } from "./statusPage/statusPageId";
 import { useUpdatePageMenu } from "./updatePage/useUpdatePageMenu";
 import { useToolThread } from "./toolTab/ToolTabView";
 
@@ -160,6 +168,14 @@ export function usePaneTabMenu(pane: ChatPane, tab: PaneTab) {
   };
 }
 
+/** What the menu of a page's tab is about; a Status page is in no list. */
+const readPageRow = (threadRef: ScopedThreadRef, page: Pick<SessionUpdateRow, "id" | "name">) =>
+  isStatusPage(page.id)
+    ? page
+    : appAtomRegistry
+        .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
+        .find(({ id }) => id === page.id);
+
 /**
  * The menu of a tab beside its chat: what every page or side chat offers, then closing it and those
  * around it.
@@ -188,9 +204,7 @@ export function useColumnPageMenu(
         ...(menu ? menuEntriesOf(menu.items, (id) => void menu.run(id)) : []),
       ];
     }
-    const row = appAtomRegistry
-      .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
-      .find(({ id }) => id === pageId);
+    const row = tab && isPageTab(tab) ? readPageRow(threadRef, tab) : undefined;
     const own = row && readMenu(row, "column");
     return own ? menuEntriesOf(own.items, own.run) : [];
   };
@@ -336,9 +350,7 @@ export function useToolTabMenuEntries(tab: ToolTab, onRename: () => void) {
   return async (paneId: number): Promise<ReadonlyArray<TabMenuEntry>> => {
     switch (surface?.kind) {
       case "update-page": {
-        const row = appAtomRegistry
-          .get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)))
-          .find(({ id }) => id === surface.pageId);
+        const row = readPageRow(threadRef, { id: surface.pageId, name: surface.name });
         if (row === undefined) return [];
         const { items, run } = readPageMenu(row, "tab");
         return menuEntriesOf(items, run);

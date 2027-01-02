@@ -27,9 +27,11 @@ export function useOpenUpdatePage() {
     mode: UpdatePageOpenMode,
     /** Other than what the setting says; only the layout with tabs has the choice. */
     place?: UpdatePageClick,
+    /** Of a page that is in no list. */
+    name?: string,
   ) => {
     const rows = appAtomRegistry.get(sessionUpdateRowsAtom(scopedThreadKey(threadRef)));
-    const page = { id, name: rows.find((row) => row.id === id)?.name };
+    const page = { id, name: name ?? rows.find((row) => row.id === id)?.name };
     const layout = getClientSettings().layoutMode === "vscode" ? loadedVscodeLayout() : undefined;
     if (layout) {
       layout.openUpdatePage(threadRef, page, mode, paneWindowIdOf(view), place);
