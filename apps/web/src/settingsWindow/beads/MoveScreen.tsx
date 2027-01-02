@@ -10,7 +10,7 @@ import { beadsEnvironment } from "~/state/beads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { changeEverywhereEntries } from "../everywhere/everywhereStore";
-import { SelectControl, TextControl, ValueText } from "../ui/controls";
+import { ButtonControl, SelectControl, TextControl, ValueText } from "../ui/controls";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
@@ -58,19 +58,32 @@ export function MoveScreen({
     server: useServerPlace(),
   };
   const { rows, draft } = ways[kind];
+  // One machine gives its notes only to a place that both reach.
+  const isNoWay = from === "machine" && kind === "machine";
+  const serverFrom = book.place.kind === "server" ? servers.get(book.place.serverId) : undefined;
+  const keeper = machines.find(({ id }) => id === serverFrom?.keeper);
   // The notes are copied from where they are.
   const at =
     "missing" in draft ? undefined : (ready.find(({ id }) => id === draft.at) ?? ready[0])?.id;
   const silent = all.filter(({ machine }) => !ready.some(({ id }) => id === machine.id));
-  const missing =
-    ready.length === 0
+  const missing = isNoWay
+    ? gt`Notes cannot go straight from one machine to another. Move them to a Git repository or a server first, then from there to the other machine.`
+    : ready.length === 0
       ? gt`No machine that has these notes is on.`
-      : !isName(database)
-        ? gt`A name has small letters, digits and single dashes, begins with a letter and has at most 30.`
-        : "missing" in draft
-          ? draft.missing
-          : null;
+      : from === "server" && keeper?.state !== "on"
+        ? keeper === undefined
+          ? gt`The machine with the main key of ${{ server: serverFrom?.name ?? "" }} is not one of yours any more. Only it can stop all machines from writing.`
+          : gt`${{ machine: keeper.label }} is not on. Only it can stop all machines from writing to ${{ server: serverFrom?.name ?? "" }}.`
+        : !isName(database)
+          ? gt`A name has small letters, digits and single dashes, begins with a letter and has at most 30.`
+          : "missing" in draft
+            ? draft.missing
+            : null;
 
+  const choose = (next: BeadsPlace["kind"]) => {
+    setKind(next);
+    setProblem(null);
+  };
   const start = async () => {
     if ("missing" in draft || at === undefined) return;
     setProblem(null);
@@ -107,13 +120,25 @@ export function MoveScreen({
         ? changeBook(next, book.id, { fact: "send", value: draft.send }, now)
         : next;
     });
-    if (isNoted) onDone();
+    if (isNoted) return onDone();
+    setProblem(
+      `${gt`The new place could not be noted, so agents use the old one again in about two minutes.`} ${
+        made.place.kind === "git"
+          ? gt`A copy of the notes stays in the repository ${{ url: made.place.url }}, which nothing uses. Delete it there if you do not want it.`
+          : made.place.kind === "server"
+            ? gt`A copy of the notes stays on the server as the database ${{ database }}, which nothing uses.`
+            : gt`Nothing of the new place stays.`
+      }`,
+    );
   };
 
   const place = placeName(gt, book, machines, servers);
   const count = all.length;
   const kinds = [
-    { value: "machine" as const, label: gt`Only on one machine` },
+    {
+      value: "machine" as const,
+      label: from === "machine" ? gt`On another machine` : gt`Only on one machine`,
+    },
     { value: "git" as const, label: gt`In a Git repository` },
     { value: "server" as const, label: gt`On a server` },
   ];
@@ -138,17 +163,37 @@ export function MoveScreen({
           control={
             <SelectControl
               value={kind}
-              options={kinds.filter(({ value }) => value !== "machine" || from !== "machine")}
-              onChange={setKind}
+              options={kinds.filter(
+                ({ value }) => value !== "machine" || from !== "machine" || machines.length > 1,
+              )}
+              onChange={choose}
               className="w-52.5"
             />
           }
         />
-        {rows}
-        <Row
-          name={gt`Database`}
-          control={<TextControl value={database} onCommit={setDatabase} className="w-52.5" />}
-        />
+        {isNoWay ? (
+          <Row
+            name={gt`Go there by way of`}
+            control={
+              <>
+                <ButtonControl onClick={() => choose("git")}>
+                  <T>A Git repository</T>
+                </ButtonControl>
+                <ButtonControl onClick={() => choose("server")}>
+                  <T>A server</T>
+                </ButtonControl>
+              </>
+            }
+          />
+        ) : (
+          <>
+            {rows}
+            <Row
+              name={gt`Database`}
+              control={<TextControl value={database} onCommit={setDatabase} className="w-52.5" />}
+            />
+          </>
+        )}
       </Section>
       <Section title={<T>What happens</T>}>
         <Row
