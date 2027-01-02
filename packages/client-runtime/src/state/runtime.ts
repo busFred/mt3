@@ -41,6 +41,7 @@ import {
   type EnvironmentRpcFailure,
   type EnvironmentRpcStreamFailure,
   type EnvironmentRpcStreamValue,
+  type EnvironmentStreamCommandRpcTag,
   type EnvironmentSubscriptionRpcTag,
   type EnvironmentUnaryRpcTag,
   EnvironmentRpcUnavailableError,
@@ -48,6 +49,7 @@ import {
   request,
   requestGuarded,
   RpcPermissionGuard,
+  runStreamGuarded,
   subscribe,
 } from "../rpc/client.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1179,6 +1181,37 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
           >)
         : options.transform(stream);
     },
+  });
+}
+
+/** `createEnvironmentRpcCommand` for a method that streams; `execute` makes one result of its events. */
+export function createEnvironmentRpcStreamCommand<
+  R,
+  ER,
+  TTag extends EnvironmentStreamCommandRpcTag,
+  Options,
+  A,
+  E,
+>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: {
+    readonly label: string;
+    readonly tag: TTag;
+    readonly execute: (
+      events: ReturnType<typeof runStreamGuarded<TTag>>,
+      options: Options,
+    ) => Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>;
+  },
+) {
+  return createEnvironmentCommand(runtime, {
+    label: options.label,
+    execute: (input: Options & { readonly request: EnvironmentRpcInput<TTag> }, registry) =>
+      options.execute(runStreamGuarded(options.tag, input.request), input).pipe(
+        Effect.provideService(RpcPermissionGuard, {
+          authorize: (id, method, payload) =>
+            createCommandPermissions(runtime, method).authorize(registry, id, payload),
+        }),
+      ),
   });
 }
 

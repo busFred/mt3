@@ -299,6 +299,7 @@ import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
 import * as SkillSync from "./agentFiles/SkillSync.ts";
+import * as BeadsLayer from "./beads/layer.ts";
 import * as AccessHttp from "./auth/accessHttp.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
 import * as MachineAppUpdate from "./desktopUpdate/MachineAppUpdate.ts";
@@ -1572,6 +1573,7 @@ export const layerApplication = Layer.unwrap(
         ),
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
+      Layer.provideMerge(BeadsLayer.layer.pipe(Layer.provide(ProcessRunner.layer))),
       Layer.provideMerge(
         Layer.mergeAll(SkillSync.layer, PluginUpdate.layer).pipe(
           Layer.provideMerge(SkillSend.layer),

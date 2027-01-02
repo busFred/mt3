@@ -396,6 +396,14 @@ import * as AgentFiles from "./agentFiles/AgentFiles.ts";
 import * as PluginUpdate from "./agentFiles/PluginUpdate.ts";
 import * as SkillSend from "./agentFiles/SkillSend.ts";
 import * as SkillSync from "./agentFiles/SkillSync.ts";
+import * as Beads from "./beads/Beads.ts";
+import * as BeadsBooks from "./beads/BeadsBooks.ts";
+import * as BeadsConflicts from "./beads/BeadsConflicts.ts";
+import * as BeadsGit from "./beads/BeadsGit.ts";
+import * as BeadsMove from "./beads/BeadsMove.ts";
+import * as BeadsServers from "./beads/BeadsServers.ts";
+import * as BeadsTold from "./beads/BeadsTold.ts";
+import * as BeadsUpdates from "./beads/BeadsUpdates.ts";
 import * as WorktreeMcpService from "./mcp/WorktreeMcpService.ts";
 import * as PeerSettingsSecretCopy from "./peer/PeerSettingsSecretCopy.ts";
 import * as AppInvites from "./auth/AppInvites.ts";
@@ -3559,6 +3567,14 @@ const layerWsRpc = (
         const agentFiles = yield* AgentFiles.AgentFiles;
         const skillSend = yield* SkillSend.SkillSend;
         const skillSync = yield* SkillSync.SkillSync;
+        const beads = yield* Beads.Beads;
+        const beadsBooks = yield* BeadsBooks.BeadsBooks;
+        const beadsConflicts = yield* BeadsConflicts.BeadsConflicts;
+        const beadsGit = yield* BeadsGit.BeadsGit;
+        const beadsMove = yield* BeadsMove.BeadsMove;
+        const beadsServers = yield* BeadsServers.BeadsServers;
+        const beadsTold = yield* BeadsTold.BeadsTold;
+        const beadsUpdates = yield* BeadsUpdates.BeadsUpdates;
         const pluginUpdate = yield* PluginUpdate.PluginUpdate;
         const analytics = yield* AnalyticsService.AnalyticsService;
         const originProps = clientAnalyticsProps;
@@ -4551,6 +4567,59 @@ const layerWsRpc = (
           [WS_METHODS.skillSyncPack]: (input) => skillSync.pack(input),
           [WS_METHODS.skillSyncState]: (input) => skillSync.state(input),
           [WS_METHODS.skillSyncApply]: (input) => skillSync.apply(input),
+          [WS_METHODS.beadsSubscribe]: () => beads.overview,
+          [WS_METHODS.beadsConflicts]: ({ bookId }) =>
+            beads.withBook(bookId, (book, folder) => beadsConflicts.list(book, folder)),
+          [WS_METHODS.beadsGoneNotes]: ({ bookId }) =>
+            beadsBooks.get(bookId).pipe(Effect.flatMap(beadsMove.goneNotes)),
+          [WS_METHODS.beadsServerState]: ({ serverId }) => beadsServers.state(serverId),
+          [WS_METHODS.beadsVersions]: (input) => beadsUpdates.versions(input),
+          [WS_METHODS.beadsTold]: ({ bookId }) =>
+            (bookId === null ? Effect.succeed(null) : beadsBooks.get(bookId)).pipe(
+              Effect.flatMap(beadsTold.text),
+              Effect.map((text) => ({ text })),
+            ),
+          [WS_METHODS.beadsSetUp]: (input) =>
+            beads.progress((report) => beads.setUp(input, report)),
+          [WS_METHODS.beadsTakeOver]: (input) => beads.takeOver(input),
+          [WS_METHODS.beadsConnect]: ({ bookId }) =>
+            beads.progress((report) => beads.connect(bookId, report).pipe(Effect.as(null))),
+          [WS_METHODS.beadsStop]: ({ bookId }) => beads.stop(bookId),
+          [WS_METHODS.beadsSync]: ({ bookId }) =>
+            beads.progress((report) =>
+              beads.withBook(bookId, (book, folder) => beadsGit.sync(book, folder, report)),
+            ),
+          [WS_METHODS.beadsSettle]: ({ bookId, ...answer }) =>
+            beads.withBook(bookId, (book, folder) => beadsConflicts.settle(book, folder, answer)),
+          [WS_METHODS.beadsMove]: ({ bookId, ...input }) =>
+            beads.progress((report) =>
+              beads.withBook(bookId, (book) => beadsMove.move(book, input, report)),
+            ),
+          [WS_METHODS.beadsGive]: ({ bookId }) =>
+            beads.progress((report) =>
+              beads.withBook(bookId, (book) => beadsMove.give(book, report)).pipe(Effect.as(null)),
+            ),
+          [WS_METHODS.beadsDeleteOld]: (input) => beadsMove.deleteOld(input),
+          [WS_METHODS.beadsRunServer]: (input) =>
+            beads.progress((report) => beadsServers.run(input, report)),
+          [WS_METHODS.beadsAddServer]: (input) => beadsServers.add(input),
+          [WS_METHODS.beadsChangeServer]: (input) => beadsServers.change(input),
+          [WS_METHODS.beadsRemoveServer]: ({ serverId }) => beadsServers.remove(serverId),
+          [WS_METHODS.beadsReplaceKey]: ({ bookId }) =>
+            beadsBooks.get(bookId).pipe(Effect.flatMap(beadsServers.replaceKey)),
+          [WS_METHODS.beadsGiveKey]: ({ bookId, machine }) =>
+            beadsBooks
+              .get(bookId)
+              .pipe(Effect.flatMap((book) => beadsServers.giveKey(book, machine))),
+          [WS_METHODS.beadsInstall]: (input) =>
+            beads.progress((report) => beadsUpdates.install(input, report).pipe(Effect.as(null))),
+          [WS_METHODS.beadsChangeStorage]: ({ bookId, ...input }) =>
+            beads.progress((report) =>
+              beads
+                .withBook(bookId, (book) => beadsUpdates.changeStorage(book, input, report))
+                .pipe(Effect.as(null)),
+            ),
+          [WS_METHODS.beadsSetCounts]: ({ sends }) => beadsUpdates.setCounts(sends),
           [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
             const thread =
               input.threadId === undefined
