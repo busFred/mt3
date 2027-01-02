@@ -353,9 +353,18 @@ export type BeadsChangeServerInput = typeof BeadsChangeServerInput.Type;
 
 /** What its keeper says about a server. */
 export const BeadsServerState = Schema.Struct({
+  /** Why it says nothing of its databases, for the user. Null while it answers. */
+  problem: Schema.NullOr(
+    Schema.Struct({
+      /** `noMainKey` for one that was connected by hand: its notes work, mt3 just cannot look. */
+      kind: Schema.Literals(["down", "noMainKey"]),
+      message: Schema.String,
+    }),
+  ),
   /** The Dolt version, or null while it does not answer. */
   version: Schema.NullOr(Schema.String),
-  bytes: NonNegativeInt,
+  /** Null, like those below, on a server mt3 does not run: it does not tell. */
+  bytes: Schema.NullOr(NonNegativeInt),
   reach: BeadsServerReach,
   databases: Schema.Array(
     Schema.Struct({
@@ -363,7 +372,7 @@ export const BeadsServerState = Schema.Struct({
       /** Null for one that no book uses. */
       bookId: Schema.NullOr(BeadsBookId),
       entries: NonNegativeInt,
-      bytes: NonNegativeInt,
+      bytes: Schema.NullOr(NonNegativeInt),
     }),
   ),
   copies: Schema.Struct({

@@ -183,7 +183,7 @@ const make = Effect.gen(function* () {
     if (yield* isOwn(serverId)) return yield* own.admin;
     const { host, port } = yield* serverOf(serverId);
     const login = yield* secrets.get(secretOf(serverId));
-    return login === null ? yield* fail(NO_MAIN_KEY, "not_found") : { host, port, ...login };
+    return login === null ? yield* fail(NO_MAIN_KEY) : { host, port, ...login };
   });
 
   const readConnected = fs.readFileString(connectedPath).pipe(
@@ -550,6 +550,49 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** What a server holds. Only the keeper can look, with the main key. */
+  const lookAt = Effect.fn("BeadsServers.lookAt")(function* (
+    serverId: BeadsServerId,
+    isHere: boolean,
+  ) {
+    const admin = yield* adminOf(serverId);
+    const [versions, all, withNotes] = yield* dolt.ask(admin, [
+      "SELECT dolt_version() AS version",
+      "SHOW DATABASES",
+      "SELECT table_schema AS name FROM information_schema.tables WHERE table_name = 'issues'",
+    ]);
+    const text = (value: unknown) => (typeof value === "string" ? [value] : []);
+    const filled = new Set(withNotes?.flatMap((row) => text(row.name ?? row.NAME)));
+    const names = (all ?? [])
+      .flatMap(({ Database }) => text(Database))
+      // On a server that others use too, only what looks like notes.
+      .filter((name) => !DoltServer.isOfDolt(name) && (isHere || filled.has(name)));
+    const counted = names.filter((name) => filled.has(name));
+    const [counts] =
+      counted.length === 0
+        ? [[]]
+        : yield* dolt.ask(admin, [
+            counted
+              .map(
+                (name) =>
+                  `SELECT ${Dolt.quoted(name)} AS name, COUNT(*) AS entries FROM ${Dolt.named(name)}.issues`,
+              )
+              .join(" UNION ALL "),
+          ]);
+    const used = yield* isUsed(serverId);
+    return {
+      version: text(versions?.[0]?.version)[0] ?? null,
+      databases: yield* Effect.forEach(names, (name) =>
+        Effect.map(isHere ? own.databaseBytes(name) : Effect.succeed(null), (bytes) => ({
+          name,
+          bookId: used.find(({ database }) => database === name)?.id ?? null,
+          entries: Number(counts?.find((row) => row.name === name)?.entries ?? 0),
+          bytes,
+        })),
+      ),
+    };
+  });
+
   return BeadsServers.of({
     setUp,
     takeOver,
@@ -604,44 +647,29 @@ const make = Effect.gen(function* () {
       yield* (yield* isOwn(serverId)) ? own.remove : secrets.remove(secretOf(serverId));
     }),
     state: Effect.fn("BeadsServers.state")(function* (serverId) {
-      const admin = yield* adminOf(serverId);
       const isHere = yield* isOwn(serverId);
-      const [versions, all, withNotes] = yield* dolt.ask(admin, [
-        "SELECT dolt_version() AS version",
-        "SHOW DATABASES",
-        "SELECT table_schema AS name FROM information_schema.tables WHERE table_name = 'issues'",
-      ]);
-      const text = (value: unknown) => (typeof value === "string" ? [value] : []);
-      const filled = new Set(withNotes?.flatMap((row) => text(row.name ?? row.NAME)));
-      const names = (all ?? [])
-        .flatMap(({ Database }) => text(Database))
-        // On a server that others use too, only what looks like notes.
-        .filter((name) => !DoltServer.isOfDolt(name) && (isHere || filled.has(name)));
-      const counted = names.filter((name) => filled.has(name));
-      const [counts] =
-        counted.length === 0
-          ? [[]]
-          : yield* dolt.ask(admin, [
-              counted
-                .map(
-                  (name) =>
-                    `SELECT ${Dolt.quoted(name)} AS name, COUNT(*) AS entries FROM ${Dolt.named(name)}.issues`,
-                )
-                .join(" UNION ALL "),
-            ]);
-      const used = yield* isUsed(serverId);
-      return {
-        version: text(versions?.[0]?.version)[0] ?? null,
-        bytes: isHere ? yield* own.bytes : 0,
-        reach: isLoopback(admin.host) ? "machine" : "network",
-        databases: yield* Effect.forEach(names, (name) =>
-          Effect.map(isHere ? own.databaseBytes(name) : Effect.succeed(0), (bytes) => ({
-            name,
-            bookId: used.find(({ database }) => database === name)?.id ?? null,
-            entries: Number(counts?.find((row) => row.name === name)?.entries ?? 0),
-            bytes,
-          })),
+      const reach = isHere
+        ? ((yield* own.settings)?.reach ?? "machine")
+        : isLoopback((yield* serverOf(serverId)).host)
+          ? "machine"
+          : "network";
+      const found = yield* lookAt(serverId, isHere).pipe(
+        Effect.map((seen) => ({ ...seen, problem: null })),
+        Effect.catch(({ message }) =>
+          Effect.succeed({
+            version: null,
+            databases: [],
+            problem: {
+              kind: message === NO_MAIN_KEY ? ("noMainKey" as const) : ("down" as const),
+              message,
+            },
+          }),
         ),
+      );
+      return {
+        ...found,
+        reach,
+        bytes: isHere ? yield* own.bytes : null,
         copies: isHere ? yield* own.copies : { every: "none", folder: null, bytes: 0 },
       };
     }),

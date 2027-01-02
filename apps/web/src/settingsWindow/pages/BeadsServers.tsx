@@ -88,9 +88,9 @@ function ServerRow({
       { count },
       { one: part`${{ count }} database`, other: part`${{ count }} databases` },
     )}`;
-    return server.isRunHere
-      ? gt`${{ databases }}, ${{ size: formatBytes(state.bytes) }}, on ${{ machine }}`
-      : databases;
+    return state.bytes === null
+      ? databases
+      : gt`${{ databases }}, ${{ size: formatBytes(state.bytes) }}, on ${{ machine }}`;
   };
   const detail = {
     running: () => (says.kind === "running" ? running(says.state) : ""),

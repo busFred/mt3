@@ -471,7 +471,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
         const running = yield* Stream.toPull(
           Stream.concat(Stream.make(undefined), yield* keeper.books.changes),
         );
-        while (Option.isNone(yield* Effect.option(keeper.servers.state(made.id)))) yield* running;
+        while ((yield* keeper.servers.state(made.id)).problem !== null) yield* running;
         yield* Effect.promise(() => hasEnded);
         assert.match((yield* keeperMachine.bd(folder, "list")).text, /Water the beans/);
 
@@ -512,11 +512,16 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsServers", (it)
         assert.strictEqual((yield* hand.overview).books[0]?.state, "ready");
         const record = { ...takenOver.book, id: bookId, without: new Set<string>() };
         const rest = { send: "turn", gone: null } as const;
-        const refusals = [
-          yield* Effect.flip(hand.servers.state(takenOver.server!.id)),
-          yield* Effect.flip(hand.servers.replaceKey({ ...record, ...rest })),
-        ];
-        for (const { message } of refusals) assert.match(message, /connected by hand/);
+        const unseen = yield* hand.servers.state(takenOver.server!.id);
+        assert.strictEqual(unseen.problem?.kind, "noMainKey");
+        assert.isNull(unseen.bytes);
+        const refusal = yield* Effect.flip(hand.servers.replaceKey({ ...record, ...rest }));
+        assert.match(refusal.message, /connected by hand/);
+        // The same notes, connected by hand in a second folder.
+        const second = handMachine.at("second");
+        yield* fs.copy(other, second);
+        const twice = yield* Effect.flip(hand.beads.takeOver({ owner: spring, folder: second }));
+        assert.match(twice.message, /notes of Garden plan already/);
         yield* hand.beads.stop(bookId);
         assert.deepStrictEqual(before, [
           yield* fs.readFileString(envFile),

@@ -2,13 +2,11 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   atomCommandFailureMessage,
   createEnvironmentRpcQueryAtomFamily,
-  squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { BeadsError, type BeadsServer, type BeadsServerState } from "@t3tools/contracts/beads";
+import type { BeadsServer, BeadsServerState } from "@t3tools/contracts/beads";
 import { beadsEntryKey } from "@t3tools/contracts/everywhereSettings";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { useMessages } from "gt-react";
-import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -32,14 +30,17 @@ const serverStateQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRunti
 });
 const notAskedAtom = Atom.make(AsyncResult.initial()).pipe(Atom.withLabel("beads:not-asked"));
 
-const isBeadsError = Schema.is(BeadsError);
-
 export type ServerSays =
   | { readonly kind: "running"; readonly state: BeadsServerState }
   | { readonly kind: "asking" }
   /** mt3 has no main key of it. */
-  | { readonly kind: "byHand"; readonly problem: string }
-  | { readonly kind: "trouble"; readonly problem: string }
+  | { readonly kind: "byHand"; readonly problem: string; readonly state: BeadsServerState }
+  /** Without a state when the keeper itself did not answer. */
+  | {
+      readonly kind: "trouble";
+      readonly problem: string;
+      readonly state: BeadsServerState | null;
+    }
   | { readonly kind: "keeperOff" }
   | { readonly kind: "keeperTooOld" }
   /** The machine with its main key is none of the user's any more. */
@@ -64,15 +65,13 @@ export function useServerSays(
       return { kind: keeper.state === "off" ? "keeperOff" : "keeperTooOld" };
     }
     if (AsyncResult.isInitial(answer)) return { kind: "asking" };
-    if (AsyncResult.isSuccess(answer)) {
-      return { kind: "running", state: answer.value as BeadsServerState };
+    if (AsyncResult.isFailure(answer)) {
+      return { kind: "trouble", problem: atomCommandFailureMessage(answer, m), state: null };
     }
-    const error = squashAtomCommandFailure(answer);
-    const isByHand = !server.isRunHere && isBeadsError(error) && error.failure === "not_found";
-    return {
-      kind: isByHand ? "byHand" : "trouble",
-      problem: atomCommandFailureMessage(answer, m),
-    };
+    const state: BeadsServerState = answer.value;
+    if (state.problem === null) return { kind: "running", state };
+    const { kind, message } = state.problem;
+    return { kind: kind === "noMainKey" ? "byHand" : "trouble", problem: message, state };
   })();
   return { says, keeper, refresh };
 }

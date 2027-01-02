@@ -13,6 +13,7 @@ import { beadsEnvironment } from "~/state/beads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { changeEverywhereEntries } from "../everywhere/everywhereStore";
+import type { SettingsWindowTarget } from "../link";
 import { useSettingsWindowLocation } from "../location";
 import { ButtonControl, SelectControl, TextControl, ValueText } from "../ui/controls";
 import { ListRow } from "../ui/ListRow";
@@ -20,6 +21,7 @@ import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
 import { SubScreen } from "../ui/SubScreen";
 import { bookOnMachines, useBeadsBooks, useBeadsMachines, useNotesProjects } from "./beadsData";
+import { notesOfPlace } from "./notesOwners";
 import { Named, Problem } from "./parts";
 import { useServerSays } from "./serverData";
 import { LOWEST_OWN_PORT, readPort, useCopyOptions, useReachOptions } from "./serverOptions";
@@ -50,7 +52,7 @@ export function ServerScreen({
 
   const { isRunHere } = server;
   const stops = isRunHere && keeper !== null;
-  const state = says.kind === "running" ? says.state : null;
+  const state = "state" in says ? says.state : null;
   const machine = keeper?.label ?? "";
   const canChange = !isBusy && keeper?.state === "on" && says.kind !== "byHand";
 
@@ -104,12 +106,15 @@ export function ServerScreen({
     state === null
       ? undefined
       : [
-          ...(isRunHere ? [formatBytes(state.bytes)] : []),
+          ...(state.bytes === null ? [] : [formatBytes(state.bytes)]),
           ...(state.version === null ? [] : [`Dolt ${state.version}`]),
         ].join(", ");
   return (
     <SubScreen title={server.name}>
-      <ListRow name={<Named name={status} dot={state === null ? "off" : "ok"} />} detail={detail} />
+      <ListRow
+        name={<Named name={status} dot={says.kind === "running" ? "ok" : "off"} />}
+        detail={detail}
+      />
       <Problem>
         {problem ?? (says.kind === "trouble" || says.kind === "byHand" ? says.problem : null)}
       </Problem>
@@ -178,7 +183,7 @@ export function ServerScreen({
       {state === null || state.databases.length === 0 ? null : (
         <Section title={<T>Databases</T>}>
           {state.databases.map((database) => (
-            <DatabaseRow key={database.name} database={database} hasBytes={isRunHere} />
+            <DatabaseRow key={database.name} database={database} />
           ))}
         </Section>
       )}
@@ -230,20 +235,24 @@ export function ServerScreen({
 
 function DatabaseRow({
   database: { name, bookId, entries: count, bytes },
-  hasBytes,
 }: {
   readonly database: BeadsServerState["databases"][number];
-  readonly hasBytes: boolean;
 }) {
   const gt = useGT();
   const { go } = useSettingsWindowLocation();
   const machines = useBeadsMachines();
   const book = useBeadsBooks().find(({ id }) => id === bookId);
   const project = useNotesProjects().find((one) => one.book !== null && one.book.id === bookId);
+  const place: SettingsWindowTarget | null =
+    project !== undefined
+      ? { page: "beads-projects", screens: [{ name: "project", item: project.id }] }
+      : book !== undefined && book.owner.kind !== "project"
+        ? notesOfPlace(book.owner)
+        : null;
   const takePart = book === undefined ? 0 : bookOnMachines(book, machines).length;
   const details = [
     gt`${plural({ count }, { one: part`${{ count }} entry`, other: part`${{ count }} entries` })}`,
-    ...(hasBytes ? [formatBytes(bytes)] : []),
+    ...(bytes === null ? [] : [formatBytes(bytes)]),
     ...(takePart === 0
       ? []
       : [
@@ -273,12 +282,7 @@ function DatabaseRow({
         />
       }
       detail={details.join(", ")}
-      {...(project === undefined
-        ? {}
-        : {
-            onOpen: () =>
-              go({ page: "beads-projects", screens: [{ name: "project", item: project.id }] }),
-          })}
+      {...(place === null ? {} : { onOpen: () => go(place) })}
     />
   );
 }
