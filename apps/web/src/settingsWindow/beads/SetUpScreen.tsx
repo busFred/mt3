@@ -151,7 +151,7 @@ export function SetUpScreen({
           <Row name={gt`Git sign-in of each machine`} />
         ) : (
           <Row
-            name={gt`A new one, only for this`}
+            name={gt`A new one, only for these notes`}
             control={<ValueText>{gt`mt3 makes it and gives it to the machines below`}</ValueText>}
           />
         )}
