@@ -150,6 +150,16 @@ const make = Effect.gen(function* () {
       timeout: call.timeout ?? READ_TIMEOUT,
     });
     if (code === 0) return stdout;
+    if (stderr.includes("unknown flag: --no-adopt")) {
+      return yield* failed(
+        "This machine's bd is too old to set up notes. Update it under Version and updates.",
+      );
+    }
+    if (`${stderr}${stdout}`.includes("binary knows up to")) {
+      return yield* failed(
+        "These notes need a newer bd than the one on this machine. Update it under Version and updates.",
+      );
+    }
     const said = shownOutput(stderr || stdout);
     return yield* failed(
       said === "" ? "bd did not answer in time." : `bd says: ${said.replace(/^Error: /, "")}`,

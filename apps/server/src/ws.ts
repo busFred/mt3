@@ -4599,7 +4599,10 @@ const layerWsRpc = (
             beads.progress((report) =>
               beads.withBook(bookId, (book) => beadsMove.give(book, report)).pipe(Effect.as(null)),
             ),
-          [WS_METHODS.beadsDeleteOld]: (input) => beadsMove.deleteOld(input),
+          [WS_METHODS.beadsDeleteOld]: (input) =>
+            BeadsUpdates.isCopy(input.folder)
+              ? beadsUpdates.deleteCopy(input)
+              : beadsMove.deleteOld(input),
           [WS_METHODS.beadsRunServer]: (input) =>
             beads.progress((report) => beadsServers.run(input, report)),
           [WS_METHODS.beadsAddServer]: (input) => beadsServers.add(input),

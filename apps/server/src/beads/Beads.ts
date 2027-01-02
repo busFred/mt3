@@ -28,6 +28,7 @@ import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
 import * as BeadsServers from "./BeadsServers.ts";
+import * as BeadsUpdates from "./BeadsUpdates.ts";
 import { listBytes, listOf, listsBelow, type NoteList, readList } from "./noteLists.ts";
 import { diskName, INIT_FLAGS, type Report } from "./parts.ts";
 
@@ -77,6 +78,7 @@ const make = Effect.gen(function* () {
   const git = yield* BeadsGit.BeadsGit;
   const servers = yield* BeadsServers.BeadsServers;
   const move = yield* BeadsMove.BeadsMove;
+  const updates = yield* BeadsUpdates.BeadsUpdates;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
@@ -195,7 +197,8 @@ const make = Effect.gen(function* () {
       (book) => bookHere(book, program !== null, machineId),
       { concurrency: 4 },
     );
-    const old = yield* move.old;
+    const copies = yield* updates.copies.pipe(Effect.orElseSucceed(() => []));
+    const old = [...(yield* move.old), ...copies];
     const used = new Set([...here, ...old].flatMap(({ folder }) => folder ?? []));
     const found = yield* findLists(used, program !== null);
     return { bd: program, books: here, found, old } satisfies BeadsOverview;
