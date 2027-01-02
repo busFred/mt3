@@ -270,6 +270,8 @@ export const BeadsConflict = Schema.Struct({
   title: Schema.String,
   here: ConflictSide,
   there: ConflictSide,
+  /** Another one once a side changed again, so an answer holds only for the texts it was given to. */
+  mark: Schema.String,
 });
 export type BeadsConflict = typeof BeadsConflict.Type;
 
@@ -278,6 +280,7 @@ export const BeadsSettleInput = Schema.Struct({
   kind: BeadsConflict.fields.kind,
   id: Schema.String,
   use: Schema.Literals(["here", "there"]),
+  mark: BeadsConflict.fields.mark,
 });
 export type BeadsSettleInput = typeof BeadsSettleInput.Type;
 

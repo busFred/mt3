@@ -100,7 +100,7 @@ export const makeWorld = Effect.fn(function* () {
 export type World = Effect.Success<ReturnType<typeof makeWorld>>;
 
 /** A machine of its own. */
-export const makeMachine = Effect.fn(function* (shared?: World) {
+export const makeMachine = Effect.fn(function* (shared?: World, isLoopback = () => false) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const world = shared ?? (yield* makeWorld());
@@ -209,7 +209,7 @@ export const makeMachine = Effect.fn(function* (shared?: World) {
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(home, at("t3"))),
         Layer.provideMerge(Layer.succeed(HostProcess.Environment, environment)),
         // The machines of a test are one computer, where a server answers each.
-        Layer.provideMerge(Layer.succeed(LoopbackHost, () => false)),
+        Layer.provideMerge(Layer.succeed(LoopbackHost, isLoopback)),
         Layer.provideMerge(Layer.succeed(BeadsKeys.BeadsKeyLinks, links)),
       ),
     ),

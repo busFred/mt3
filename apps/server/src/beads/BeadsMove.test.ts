@@ -1,15 +1,20 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { BeadsNewPlace } from "@t3tools/contracts/beads";
+import type { BeadsBook, BeadsError, BeadsNewPlace } from "@t3tools/contracts/beads";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { beadsBookId, changeBook } from "@t3tools/shared/beadsBooks";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ProcessRunner from "../processRunner.ts";
 import * as Beads from "./Beads.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
@@ -30,7 +35,7 @@ import {
   titles,
 } from "./beadsMachines.testkit.ts";
 import * as BeadsMove from "./BeadsMove.ts";
-import { folderBeside, hold, MOVING, swapLists } from "./listSwap.ts";
+import { folderBeside, hold, isWaiting, MOVING, swapLists } from "./listSwap.ts";
 
 /** A session of the group, and what it was called before. */
 const addSession = Effect.fn(function* ({
@@ -77,6 +82,38 @@ const addCommand = Effect.fn(function* (threadId: string, input: string, output:
       ${JSON.stringify({ input, output })})
   `;
 });
+const spring = { kind: "group", id: "spring", name: "Spring work" } as const;
+const springId = beadsBookId(spring);
+/** A machine whose mt3 runs until the scope ends, and what it does with the notes of a group. */
+const startSpring = Effect.fn(function* (machine: Machine) {
+  const services = yield* Layer.build(machine.layer);
+  const beads = Context.get(services, Beads.Beads);
+  const git = Context.get(services, BeadsGit.BeadsGit);
+  const mover = Context.get(services, BeadsMove.BeadsMove);
+  return {
+    machine,
+    services,
+    git,
+    run: machine.run,
+    folder: machine.at("t3", "notes", "garden"),
+    sync: beads.withBook(springId, (book, at) => git.sync(book, at, quiet)),
+    connect: beads.connect(springId, quiet),
+    move: (place: BeadsNewPlace) =>
+      beads
+        .withBook(springId, (now) =>
+          mover.move(now, { place, database: "garden", old: "keep" }, quiet),
+        )
+        .pipe(Effect.map(({ book }) => book)),
+  };
+});
+type Spring = Effect.Success<ReturnType<typeof startSpring>>;
+const tell = (book: BeadsBook, at: number, machines: ReadonlyArray<Spring>) =>
+  Effect.forEach(
+    machines,
+    ({ services }) => note(book, Date.parse(NOW) + at).pipe(Effect.provide(services)),
+    { discard: true },
+  );
+
 it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) => {
   it.effect.skipIf(bd === "")(
     "moves notes with their history while agents write, and loses none",
@@ -361,6 +398,211 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
             "From two, sent",
           ]);
         }).pipe(Effect.provide(here));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(bd === "")(
+    "puts together what three machines changed while the notes moved",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const world = yield* makeWorld();
+        const one = yield* startSpring(yield* makeMachine(world));
+        const two = yield* startSpring(yield* makeMachine(world));
+        const three = yield* startSpring(yield* makeMachine(world));
+        const all = [one, two, three];
+        const moveTo = (name: string) =>
+          one.move({ kind: "git", repository: { kind: "new", name } });
+
+        const beads = Context.get(one.services, Beads.Beads);
+        yield* tell(
+          (yield* beads.setUp({ owner: spring, ...names, place: { kind: "machine" } }, quiet)).book,
+          0,
+          [one],
+        );
+        for (const [id, title] of [
+          ["garden-bed", "Bed"],
+          ["garden-tree", "Tree"],
+          ["garden-gone", "Gone"],
+        ]) {
+          yield* one.run(one.folder, ["create", title!, "--id", id!, "--description", "Before"]);
+        }
+        yield* one.run(one.folder, ["remember", "--key", "soil", "Loose"]);
+        yield* tell(yield* moveTo("first"), 1, all);
+        yield* Effect.forEach([two, three], ({ connect }) => connect, { concurrency: 2 });
+        // Where a note would land from a folder without a list.
+        yield* two.machine.init(two.machine.home, "home");
+        yield* fs.writeFileString(`${two.folder}/.beads/PRIME.md`, "Of the user");
+
+        // The others write on while the first one moves the notes, later and earlier than it.
+        yield* three.run(three.folder, ["update", "garden-bed", "--priority", "0"]);
+        yield* three.run(three.folder, ["remember", "--key", "soil", "From three"]);
+        yield* two.run(two.folder, ["update", "garden-bed", "--description", "From two"]);
+        yield* one.run(one.folder, ["update", "garden-bed", "--title", "Raised bed"]);
+        yield* one.run(one.folder, ["update", "garden-tree", "--description", "From one"]);
+        yield* one.run(one.folder, ["remember", "--key", "soil", "From one"]);
+        yield* two.run(two.folder, ["update", "garden-tree", "--description", "From two"]);
+        yield* two.run(two.folder, ["remember", "--key", "soil", "From two"]);
+        yield* two.run(two.folder, ["delete", "garden-gone", "--force"]);
+        const second = yield* moveTo("second");
+        yield* tell(second, 2, [one, two]);
+
+        const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+        const putAside = ({ folder, services }: typeof two) =>
+          settled(isWaiting(folder).pipe(Effect.provideContext(files))).pipe(
+            Effect.provide(services),
+          );
+        yield* putAside(two);
+        const write = two.machine.attempt(two.folder, ["create", "Too early"]);
+        assert.isFalse((yield* write).isDone);
+        // It cannot be reached at first.
+        const repository = `${world.remotes}/second.git`;
+        yield* fs.rename(repository, `${repository}.off`);
+        yield* Effect.flip(two.connect);
+        assert.isFalse((yield* write).isDone);
+        assert.deepStrictEqual(titles(yield* two.machine.notes(two.machine.home)), []);
+        yield* fs.rename(`${repository}.off`, repository);
+
+        const isBrought = ({ machine }: typeof two) =>
+          fs
+            .readFileString(machine.at("t3", "userdata", "beads-moves.json"))
+            .pipe(Effect.map((state) => state.includes(`"unsent":{"${springId}":[]}`)));
+        const bring = Effect.fn(function* (machine: typeof two) {
+          yield* machine.connect;
+          yield* settled(isBrought(machine)).pipe(Effect.provide(machine.services));
+          yield* machine.sync;
+        });
+        yield* bring(two);
+        assert.strictEqual(
+          yield* fs.readFileString(`${two.folder}/.beads/PRIME.md`),
+          "Of the user",
+        );
+        const afterTwo = yield* two.machine.notes(two.folder);
+        const bed = afterTwo.entries.get("garden-bed")!;
+        assert.deepStrictEqual([bed.title, bed.description], ["Raised bed", "From two"]);
+        const tree = afterTwo.entries.get("garden-tree")!;
+        assert.strictEqual(tree.description, "From one");
+        assert.match(JSON.stringify(tree.comments), /Description: From two/);
+        assert.isFalse(afterTwo.entries.has("garden-gone"));
+
+        // This one no longer knows what it had last in common with the others.
+        yield* fs.remove(three.machine.at("t3", "userdata", "beads-git"), { recursive: true });
+        yield* tell(second, 2, [three]);
+        yield* putAside(three);
+        yield* bring(three);
+        const last = yield* three.machine.notes(three.folder);
+        const lastBed = last.entries.get("garden-bed")!;
+        assert.deepStrictEqual(
+          [lastBed.title, lastBed.description, lastBed.priority],
+          ["Raised bed", "From two", bed.priority],
+        );
+        assert.match(JSON.stringify(lastBed.comments), /Priority: 0/);
+        assert.deepStrictEqual(last.entries.get("garden-tree")!.description, "From one");
+        assert.strictEqual(last.facts.get("soil"), "From one");
+        assert.sameMembers([...last.facts.values()], ["From one", "From two", "From three"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(bd === "")(
+    "keeps what a repository needs when a move to another one does not work out",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const runner = yield* ProcessRunner.make();
+        const world = yield* makeWorld();
+        const machine = yield* makeMachine(world);
+        const firstRun = yield* Scope.make();
+        const one = yield* startSpring(machine).pipe(Scope.provide(firstRun));
+        const two = yield* startSpring(yield* makeMachine(world));
+        const { book } = yield* Context.get(one.services, Beads.Beads).setUp(
+          {
+            owner: spring,
+            ...names,
+            place: { kind: "git", repository: { kind: "new", name: "first" } },
+          },
+          quiet,
+        );
+        yield* tell(book, 0, [one, two]);
+        yield* one.run(one.folder, ["create", "Bed", "--id", "garden-bed"]);
+        yield* one.run(one.folder, ["create", "Gone", "--id", "garden-gone"]);
+        yield* one.sync;
+        yield* two.connect;
+
+        const root = machine.at("t3", "userdata", "beads-git");
+        const url = book.place.kind === "git" ? book.place.url : "";
+        const known = Effect.gen(function* () {
+          const files = (yield* fs.readDirectory(root)).sort();
+          const shared = yield* Effect.forEach(
+            files.filter((name) => name.endsWith(".git")),
+            (name) =>
+              runner.run({
+                command: "git",
+                args: ["--git-dir", `${root}/${name}`, "rev-parse", "refs/mt3/both"],
+                cwd: root,
+              }),
+          );
+          const texts = yield* Effect.forEach(
+            files.filter((name) => name.endsWith(".json")),
+            (name) => fs.readFileString(`${root}/${name}`),
+          );
+          return {
+            files,
+            shared: shared.map(({ stdout }) => stdout.trim()),
+            // A move sends before it begins.
+            texts: texts.map((text) => text.replace(/"syncedAt":"[^"]+"/, "sent")),
+          };
+        });
+        const before = yield* known;
+        assert.match(before.shared.join(), /^[0-9a-f]{40}$/);
+        const isAsBefore = Effect.gen(function* () {
+          assert.deepStrictEqual(yield* known, before);
+          assert.strictEqual(yield* one.git.repositoryOf(one.folder), url);
+        });
+        const moveTo = (name: string) =>
+          Effect.flip(one.move({ kind: "git", repository: { kind: "new", name } }));
+
+        const whenOther = (act: Effect.Effect<void, BeadsError>) => {
+          world.onCheck = (asked) => (asked === url ? Effect.void : act);
+        };
+        whenOther(failed("It is public."));
+        assert.match((yield* moveTo("public")).message, /It is public/);
+        yield* isAsBefore;
+        const same = { kind: "git", repository: { kind: "existing", url } } as const;
+        assert.match((yield* Effect.flip(one.move(same))).message, /in this repository already/);
+        yield* isAsBefore;
+
+        // Breaks off once the notes are in the other repository, and what is noted then is what a
+        // server finds that was stopped there.
+        const statePath = machine.at("t3", "userdata", "beads-moves.json");
+        let stopped = "";
+        const damage = Effect.gen(function* () {
+          whenOther(Effect.void);
+          stopped = yield* fs.readFileString(statePath);
+          const beside = `${one.folder}/.beads-old`;
+          const [fresh] = (yield* fs.readDirectory(beside)).filter((name) => /^new/.test(name));
+          yield* one.run(`${beside}/${fresh}`, ["delete", "garden-gone", "--force"]);
+        }).pipe(Effect.orDie);
+        whenOther(damage);
+        assert.match((yield* moveTo("broken")).message, /garden-gone did not arrive the same/);
+        yield* isAsBefore;
+        yield* Scope.close(firstRun, Exit.void);
+        yield* fs.writeFileString(statePath, stopped);
+        yield* fs.writeFileString(`${root}/${springId}-other.json`, "{}");
+        const back = yield* startSpring(machine);
+        yield* tell(book, 0, [back]);
+        yield* isAsBefore;
+
+        // Both change one entry, so what they last had in common decides.
+        yield* two.run(two.folder, ["update", "garden-bed", "--description", "Dry"]);
+        yield* two.run(two.folder, ["delete", "garden-gone", "--force"]);
+        yield* two.sync;
+        yield* back.run(back.folder, ["update", "garden-bed", "--title", "Raised bed"]);
+        assert.strictEqual((yield* back.sync).conflicts, 0);
+        const { entries } = yield* back.machine.notes(back.folder);
+        assert.deepStrictEqual(
+          [...entries.values()].map(({ title, description }) => [title, description]),
+          [["Raised bed", "Dry"]],
+        );
       }).pipe(Effect.scoped),
   );
 

@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { isWaiting } from "./listSwap.ts";
+
 /** What `bd` notes about a list in `.beads/metadata.json`. */
 const decodeMetadata = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -23,13 +25,14 @@ export interface NoteList {
   readonly isOnDisk: boolean;
 }
 
+/** Null also for one that waits for the notes of its new place. */
 export const readList = Effect.fnUntraced(function* (folder: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const metadata = yield* fs
     .readFileString(path.join(folder, ".beads", "metadata.json"))
     .pipe(Effect.flatMap(decodeMetadata), Effect.option);
-  return Option.isNone(metadata)
+  return Option.isNone(metadata) || (yield* isWaiting(folder))
     ? null
     : ({
         folder,
@@ -72,7 +75,8 @@ export const listOf = Effect.fn("beads.listOf")(function* (projectFolder: string
   for (let folder = start; ; folder = path.dirname(folder)) {
     const list = yield* readList(folder);
     if (list !== null) return list;
-    if (repository === null) return null;
+    // Here `bd` ends its search too.
+    if (repository === null || (yield* isWaiting(folder))) return null;
     if (folder === repository) break;
   }
   const main = yield* mainCheckout(repository);

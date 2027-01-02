@@ -5,7 +5,7 @@ import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { BeadsError, type BeadsOwner } from "@t3tools/contracts/beads";
+import { type BeadsConflict, BeadsError, type BeadsOwner } from "@t3tools/contracts/beads";
 import { beadsBookId, type BookRecord } from "@t3tools/shared/beadsBooks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -146,8 +146,11 @@ const makeMachine = Effect.fn(function* (host: Host, name: string) {
       return yield* git.takeOver({ owner, list: list! });
     }),
     conflicts: conflicts.list(book, folder),
-    settle: (kind: "entry" | "fact", id: string, use: "here" | "there") =>
-      conflicts.settle(book, folder, { kind, id, use }),
+    /** `seen` is what the page shows. */
+    settle: (seen: ReadonlyArray<BeadsConflict>, id: string, use: "here" | "there") => {
+      const { kind, mark } = seen.find((one) => one.id === id)!;
+      return conflicts.settle(book, folder, { kind, id, use, mark });
+    },
   };
 });
 
@@ -170,6 +173,10 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsGit", (it) => 
     "brings every note of two machines together",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const runner = yield* ProcessRunner.make();
+        const inFolder = (cwd: string, ...args: ReadonlyArray<string>) =>
+          runner.run({ command: "git", args, cwd }).pipe(Effect.orDie);
         const host = yield* makeHost();
         const one = yield* makeMachine(host, "one");
         const two = yield* makeMachine(host, "two");
@@ -180,8 +187,17 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsGit", (it) => 
         yield* one.bd("create", "Water the beans", "--id", "garden-1", "--labels", "daily");
         yield* one.bd("remember", "--key", "soil", "Beans like it loose");
         yield* one.sync;
+        // Where bd would begin to copy the list by itself.
+        yield* fs.makeDirectory(two.folder);
+        yield* inFolder(two.folder, "init", "--quiet");
+        yield* inFolder(two.folder, "remote", "add", "origin", "https://example.invalid/it.git");
         yield* two.connect;
         assert.deepStrictEqual(plain(yield* two.notes), plain(yield* one.notes));
+        const files = yield* fs.readDirectory(`${two.folder}/.beads`);
+        assert.deepStrictEqual(
+          files.filter((name) => name.startsWith("backup")),
+          [],
+        );
 
         // Other facts of one entry on each side, and things that only one side has.
         yield* one.bd("update", "garden-1", "--description", "In the morning");
@@ -276,20 +292,25 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsGit", (it) => 
         );
 
         // Agents go on meanwhile, and one changes what was settled already.
-        yield* two.settle("fact", "grip", "here");
-        yield* two.settle("entry", "garden-1", "there");
-        yield* two.settle("entry", "garden-2", "there");
-        yield* two.settle("entry", "garden-3", "there");
+        yield* two.settle(found, "grip", "here");
+        yield* two.settle(found, "garden-1", "there");
+        yield* two.settle(found, "garden-2", "there");
+        yield* two.settle(found, "garden-3", "there");
         assert.strictEqual(yield* host.refs, sent);
         yield* two.bd("create", "Written meanwhile", "--id", "garden-6");
         yield* two.bd("remember", "--key", "grip", "At most 16 N");
-        yield* two.settle("entry", "garden-4", "here");
+        yield* two.settle(found, "garden-4", "here");
+        const again = yield* two.conflicts;
         assert.deepStrictEqual(
-          (yield* two.conflicts).map(({ id, here }) => [id, here.text]),
+          again.map(({ id, here }) => [id, here.text]),
           [["grip", "At most 16 N"]],
         );
+        // A page that still shows the text from before.
+        const late = yield* Effect.flip(two.settle(found, "grip", "here"));
+        assert.match(late.message, /changed again meanwhile/);
+        assert.deepStrictEqual(yield* two.conflicts, again);
         assert.strictEqual(yield* host.refs, sent);
-        yield* two.settle("fact", "grip", "here");
+        yield* two.settle(again, "grip", "here");
         assert.strictEqual((yield* two.state).problem, null);
         assert.strictEqual((yield* two.state).conflicts, 0);
         assert.notStrictEqual(yield* host.refs, sent);

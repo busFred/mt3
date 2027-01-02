@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 
 /** bd's own: with this file in a list it refuses each write, says why, and goes on reading. */
 const MARKER = "MIGRATION-FREEZE";
@@ -20,6 +21,8 @@ const OLD = ".beads-old";
 
 export const MOVING = "mt3 is moving these notes. Try again in a few minutes, or start mt3.";
 export const ONLY_TO_READ = "These notes are only to read now. Leave this file where it is.";
+const ELSEWHERE =
+  "These notes are in another place now, which mt3 does not have here yet. Open them in its settings.";
 
 const failed = (message: string) => () => new BeadsError({ failure: "failed", message });
 
@@ -165,13 +168,97 @@ export const swapBack = Effect.fn("beads.swapBack")(
   Effect.mapError(failed("The old notes could not be put back. Start mt3 again to try it again.")),
 );
 
-/** Takes a held list out of its folder, which has none afterwards. */
+const Metadata = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
+const decodeMetadata = Schema.decodeEffect(Metadata);
+const encodeMetadata = Schema.encodeEffect(Metadata);
+
+/** Whether the notes of a folder were put aside, and those of their new place are not in it yet. */
+export const isWaiting = (folder: string) =>
+  Effect.map(heldFor(folder), (reason) => reason === ELSEWHERE);
+
+/**
+ * Takes the notes out of a held list. What stays has `bd` neither read nor write here, nor in the folders
+ * above, until `inPlace` puts other notes in. Called again after a stop, it goes on.
+ */
 export const putAside = Effect.fn("beads.putAside")(
   function* (folder: string, old: string) {
+    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    yield* rename(path.join(folder, ".beads"), path.join(old, ".beads"));
+    const [from, to] = [path.join(folder, ".beads"), path.join(old, ".beads")];
+    const metadata = path.join(from, METADATA);
+    yield* fs.makeDirectory(to, { recursive: true });
+    if (!(yield* fs.exists(path.join(to, METADATA)))) {
+      yield* fs.copyFile(metadata, path.join(to, METADATA));
+    }
+    const { dolt_mode: mode, ...settings } = yield* fs
+      .readFileString(path.join(to, METADATA))
+      .pipe(Effect.flatMap(decodeMetadata));
+    const isOnDisk = (mode ?? "embedded") === "embedded";
+    for (const name of yield* fs.readDirectory(from)) {
+      if (name === MARKER || name === METADATA) continue;
+      if (NOT_TAKEN.test(name)) yield* rename(path.join(from, name), path.join(to, name));
+      else if (isOnDisk) yield* fs.copy(path.join(from, name), path.join(to, name));
+    }
+    if (!isOnDisk) {
+      // Without the settings of its server, bd would start an empty one of its own here.
+      const contents = yield* encodeMetadata({ ...settings, dolt_mode: "embedded" });
+      yield* writeFileStringAtomically({ filePath: metadata, contents });
+    }
+    yield* hold(folder, ELSEWHERE);
   },
   Effect.mapError(failed("The old notes could not be put aside.")),
+);
+
+/**
+ * Has `make` put a list into a folder. Where one was put aside, `make` gets a folder beside it, and the
+ * list goes in only once it is whole.
+ */
+export const inPlace = Effect.fn("beads.inPlace")(function* <A, E, R>(
+  folder: string,
+  make: (at: string) => Effect.Effect<A, E, R>,
+) {
+  if (!(yield* isWaiting(folder))) return yield* make(folder);
+  const fresh = yield* folderBeside(folder, "new");
+  return yield* Effect.gen(function* () {
+    const made = yield* make(fresh);
+    yield* bringOwnFiles(folder, fresh);
+    yield* fillIn(folder, fresh);
+    return made;
+  }).pipe(Effect.ensuring(Effect.ignore(removeBeside(fresh), { log: true })));
+});
+const fillIn = Effect.fn("beads.fillIn")(
+  function* (folder: string, fresh: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const [from, to] = [path.join(fresh, ".beads"), path.join(folder, ".beads")];
+    for (const name of yield* fs.readDirectory(from)) {
+      if (name === MARKER || name === METADATA) continue;
+      yield* fs.remove(path.join(to, name), { recursive: true, force: true });
+    }
+    yield* moveAll(fresh, folder);
+    yield* rename(path.join(from, METADATA), path.join(to, METADATA));
+    yield* release(folder);
+  },
+  Effect.uninterruptible,
+  Effect.mapError(failed("The notes could not be put into their folder.")),
+);
+
+const OF_NOBODY =
+  /^(?:MIGRATION-FREEZE|metadata\.json|\.gitignore|README\.md|.*\.lock(?:\.info)?)$/;
+/** Nothing comes here any more, so `bd` may use the folder as if it never had notes. */
+export const stopWaiting = Effect.fn("beads.stopWaiting")(
+  function* (folder: string) {
+    if (!(yield* isWaiting(folder))) return;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const beads = path.join(folder, ".beads");
+    const left = yield* fs.readDirectory(beads);
+    if (left.every((name) => OF_NOBODY.test(name)))
+      return yield* fs.remove(beads, { recursive: true });
+    yield* fs.remove(path.join(beads, METADATA), { force: true });
+    yield* release(folder);
+  },
+  Effect.mapError(failed("The folder of these notes could not be written.")),
 );
 
 /** The list with everything in it, for work that the held one must see nothing of. It is not held. */
@@ -203,4 +290,4 @@ export const bringOwnFiles = Effect.fn("beads.bringOwnFiles")(
 );
 /** Belongs to one list in one place: its data, keys, locks and where it is sent. */
 const NOT_TAKEN =
-  /^(?:MIGRATION-FREEZE|metadata\.json|config\.yaml|backup|embeddeddolt|proxieddb|dolt.*|\.env|.*credential.*|.*key.*|.*lock.*|.*\.(?:pid|log|port|db)|\.local_version|last-touched|redirect)$/i;
+  /^(?:MIGRATION-FREEZE|metadata\.json|config\.yaml|backup|embeddeddolt|proxieddb|dolt.*|\.env|.*credential.*|.*key.*|.*lock.*|.*\.(?:pid|log|port|db)|\.local_version|last-touched|.*-state\.json|redirect)$/i;
