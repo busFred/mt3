@@ -44,3 +44,20 @@ workspace or session group, and runs `bd` for the rest. Code: [`apps/server/src/
 
 Only folders mt3 knows are looked into: each project's, two levels below it, and `notes` in the T3 home. Looking
 further would read whole disks each time the page opens. Names of hidden and built folders are skipped.
+
+## What agents are told
+
+- One text, `agentNotesInstructions`, for every provider: part of `buildRuntimeInstructions`, and an entry of its
+  own for Codex. Claude and Pi have it at the end, behind what all projects share and keep cached.
+- **Who keeps no notes pays nothing**: no text and no tool, unless there is `bd` on the machine or a book anywhere.
+  A project the user declined, or one with a list mt3 does not use, is told nothing either.
+- **`bd -C <folder>` is the one call that always lands in the book**: it wins over `BEADS_DIR` of the shell and over
+  a project's own `.beads`, also in a worktree. But in a folder without a list it takes the next one above, so the
+  text names a folder only after `readList` found the list there.
+- **Notes are signed with the thread id** (`BEADS_ACTOR`, `threadEnvironment`), which `bd` keeps as author and
+  assignee. A session's name changes and two can have the same. It is set for every session, also without a book:
+  a variable that comes later would restart agents. Commands of Cursor and OpenCode get no variable of a thread, so
+  their text has `--actor`.
+- **A change is told with the next message** (`BeadsTold.change`), once, as `beads-told.json` keeps what each
+  provider session knows. Claude's process also starts again, as after a compaction only its first text is left.
+- `bd remember` keeps no author, so a saved fact does not lead back to a session.
