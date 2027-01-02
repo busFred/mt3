@@ -4,6 +4,8 @@ import { ownerOf, useBeadsMachines, useNotesProjects } from "../beads/beadsData"
 import { bookSummary, notesText, placeTag } from "../beads/beadsTexts";
 import { BookScreen } from "../beads/BookScreen";
 import { FoundScreen, foundName } from "../beads/FoundScreen";
+import { MoveScreen } from "../beads/MoveScreen";
+import { OldNotesSection } from "../beads/OldNotesSection";
 import { Named } from "../beads/parts";
 import { SetUpScreen } from "../beads/SetUpScreen";
 import { EverywhereRow } from "../everywhere/EverywhereRow";
@@ -40,14 +42,21 @@ export default function BeadsProjects() {
           onDone={() => undefined}
         />
       ) : (
-        <BookScreen
-          book={project.book}
-          name={project.name}
-          hasFolder={hasFolder}
-          onStopped={back}
-        />
+        <>
+          <BookScreen
+            book={project.book}
+            name={project.name}
+            hasFolder={hasFolder}
+            onStopped={back}
+          />
+          <OldNotesSection book={project.book} />
+        </>
       );
     }
+  }
+  if (screen?.name === "move") {
+    const project = projects.find(({ book }) => book?.id === screen.item);
+    if (project?.book) return <MoveScreen book={project.book} name={project.name} onDone={back} />;
   }
   if (screen?.name === "found") {
     const one = found.find(({ item }) => item === screen.item);

@@ -16,12 +16,17 @@ import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import { ListTreeIcon } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { environmentCatalog } from "../connection/catalog";
 import { forgetGroupPins, pinNewGroup } from "../groupPins";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  GoneNotesChoice,
+  type GoneNotesHandle,
+  useNotesInUse,
+} from "../settingsWindow/beads/GoneNotesChoice";
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -236,6 +241,12 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const retryGroups = useAtomValue(createdGroupsAtom(created));
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
+  const notes = useNotesInUse(
+    request.kind === "dissolve"
+      ? { kind: "group", id: request.group.id, name: request.group.name }
+      : null,
+  );
+  const notesChoice = useRef<GoneNotesHandle>(null);
   const groupName = threadGroupName(name);
   // Only groups created by this dialog can be retried outside the list of offered groups.
   const namedGroup =
@@ -274,6 +285,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     if (request.kind === "dissolve" && failed.length < targets.length)
       forgetGroupPins(request.group.id);
     if (failed.length === 0) {
+      notesChoice.current?.settle();
       close();
       return;
     }
@@ -333,7 +345,11 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
             </DialogTitle>
             {removing ? (
               <DialogDescription>
-                <T>Threads stay in their current lists.</T>
+                {notes === null ? (
+                  <T>Threads stay in their current lists.</T>
+                ) : (
+                  <T>Threads stay in their current lists and use their projects' notes again.</T>
+                )}
               </DialogDescription>
             ) : request.kind === "rename" ? (
               <DialogDescription>
@@ -353,7 +369,11 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                   count={memberCount}
                 />
               </Suspense>
-            ) : removing ? null : (
+            ) : removing ? (
+              notes === null ? null : (
+                <GoneNotesChoice book={notes} ref={notesChoice} />
+              )
+            ) : (
               <Input
                 aria-label={gt`Group name`}
                 autoFocus

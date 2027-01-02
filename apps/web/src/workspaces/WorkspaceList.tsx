@@ -4,9 +4,11 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
+import type { BookRecord } from "@t3tools/shared/beadsBooks";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, EllipsisIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, type ReactNode, useRef, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
@@ -20,6 +22,13 @@ import {
 import { toastManager } from "../components/ui/toast";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { readLocalApi } from "../localApi";
+import {
+  GoneNotesChoice,
+  type GoneNotesHandle,
+  useNotesInUse,
+} from "../settingsWindow/beads/GoneNotesChoice";
+import { notesOfPlace } from "../settingsWindow/beads/notesOwners";
+import { settingsWindowLink } from "../settingsWindow/link";
 import { useProjects, useQuietThreadShells } from "../state/entities";
 import { useUiStateStore } from "../uiStateStore";
 import { deleteWorkspace, useWorkspaces } from "./data";
@@ -33,6 +42,15 @@ import {
   SidebarSectionStrip,
 } from "../components/sidebar/SidebarSectionLine";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 
 const DOT_LABEL = {
@@ -181,13 +199,25 @@ function workspaceDot(
 function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
   const gt = useGT();
   const m = useMessages();
-  return async (event: MouseEvent, at: { x: number; y: number }, offersOpen: boolean) => {
+  const navigate = useNavigate();
+  const owner = { kind: "workspace", id: workspace.id, name: workspace.name } as const;
+  const notes = useNotesInUse(owner);
+  const [isDeleting, setDeleting] = useState(false);
+  const showMenu = async (event: MouseEvent, at: { x: number; y: number }, offersOpen: boolean) => {
     const clicked = await readLocalApi()?.contextMenu.show(
       [
         ...(offersOpen
           ? [{ id: "open" as const, label: gt({ context: "verb, open the workspace" })`Open` }]
           : []),
         { id: "edit", label: gt`Edit` },
+        {
+          id: "notes",
+          label: gt`Notes of this workspace`,
+          children: [
+            { id: "notes:projects", label: gt`Their projects' notes`, checked: notes === null },
+            { id: "notes:own", label: gt`Notes of its own`, checked: notes !== null },
+          ],
+        },
         { id: "delete", label: gt`Delete workspace…`, separatorBefore: true, destructive: true },
       ],
       at,
@@ -195,7 +225,10 @@ function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
     );
     if (clicked === "open") openWorkspaceWindow(workspace.id);
     else if (clicked === "edit") onEdit();
-    else if (clicked === "delete") {
+    else if (clicked === "notes:own" || (clicked === "notes:projects" && notes !== null)) {
+      void navigate(settingsWindowLink(notesOfPlace(owner)));
+    } else if (clicked === "delete") {
+      if (notes !== null) return setDeleting(true);
       const confirmed = await readLocalApi()?.dialogs.confirm(
         [
           m(msg`Delete workspace "${{ name: workspace.name }}"?`),
@@ -206,6 +239,61 @@ function useWorkspaceMenu(workspace: Workspace, onEdit: () => void) {
       if (confirmed) deleteWithUndo(workspace, m);
     }
   };
+  const dialog: ReactNode =
+    isDeleting && notes !== null ? (
+      <DeleteWorkspaceDialog
+        workspace={workspace}
+        notes={notes}
+        onClose={() => setDeleting(false)}
+      />
+    ) : null;
+  return { showMenu, dialog };
+}
+
+/** Asks what becomes of the workspace's own notes too. */
+function DeleteWorkspaceDialog({
+  workspace,
+  notes,
+  onClose,
+}: {
+  readonly workspace: Workspace;
+  readonly notes: BookRecord;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const choice = useRef<GoneNotesHandle>(null);
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogPopup className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{gt`Delete workspace "${{ name: workspace.name }}"?`}</DialogTitle>
+          <DialogDescription>
+            <T>Its sessions and projects stay, and use their projects' notes again.</T>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <GoneNotesChoice book={notes} ref={choice} />
+        </DialogPanel>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => {
+              const { settle } = choice.current ?? {};
+              deleteWithUndo(workspace, m, settle);
+              onClose();
+            }}
+          >
+            <T>Delete workspace</T>
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
 }
 
 /** Which workspace a window belongs to, above its list. */
@@ -217,7 +305,7 @@ export function WorkspaceHeading({
   readonly onEdit: () => void;
 }) {
   const gt = useGT();
-  const showMenu = useWorkspaceMenu(workspace, onEdit);
+  const { showMenu, dialog } = useWorkspaceMenu(workspace, onEdit);
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   return (
     <div
@@ -260,6 +348,7 @@ export function WorkspaceHeading({
       >
         <EllipsisIcon aria-hidden />
       </Button>
+      {dialog}
     </div>
   );
 }
@@ -278,7 +367,7 @@ function WorkspaceRow({
     useProjects(),
     useUiStateStore((state) => state.threadLastVisitedAtById),
   );
-  const showMenu = useWorkspaceMenu(workspace, onEdit);
+  const { showMenu, dialog } = useWorkspaceMenu(workspace, onEdit);
   return (
     <li className={sidebarRowClassName(1)}>
       <SidebarSectionStrip />
@@ -302,12 +391,15 @@ function WorkspaceRow({
         </span>
         {dot === null ? null : <span className="sr-only">{m(DOT_LABEL[dot])}</span>}
       </button>
+      {dialog}
     </li>
   );
 }
 
-function deleteWithUndo(workspace: Workspace, m: M): void {
+/** `settleNotes` runs once it can no longer be taken back. Until then its notes wait in Settings. */
+function deleteWithUndo(workspace: Workspace, m: M, settleNotes?: () => void): void {
   const { undo } = deleteWorkspace(workspace.id);
+  let isUndone = false;
   const toastId = toastManager.add({
     type: "success",
     title: m(msg`Deleted ${{ name: workspace.name }}`),
@@ -316,9 +408,13 @@ function deleteWithUndo(workspace: Workspace, m: M): void {
     actionProps: {
       children: m(msg({ context: "button, takes back the deletion" })`Undo`),
       onClick: () => {
+        isUndone = true;
         undo();
         toastManager.close(toastId);
       },
+    },
+    onClose: () => {
+      if (!isUndone) settleNotes?.();
     },
     data: { hideCopyButton: true },
   });
