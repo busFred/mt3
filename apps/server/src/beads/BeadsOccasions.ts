@@ -1,5 +1,6 @@
 /** When books in a repository are sent and fetched without the user's press. */
-import type { BeadsBookId } from "@t3tools/contracts/beads";
+import type { BeadsBookId, BeadsError } from "@t3tools/contracts/beads";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type BookRecord, takesPart } from "@t3tools/shared/beadsBooks";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -13,30 +14,40 @@ import * as Beads from "./Beads.ts";
 import * as BeadsBooks from "./BeadsBooks.ts";
 import * as BeadsGit from "./BeadsGit.ts";
 
-const start = Effect.gen(function* () {
-  const beads = yield* Beads.Beads;
-  const books = yield* BeadsBooks.BeadsBooks;
-  const git = yield* BeadsGit.BeadsGit;
+interface Occasions {
+  readonly machineId: EnvironmentId;
+  readonly books: Effect.Effect<ReadonlyArray<BookRecord>, BeadsError>;
+  readonly ofThread: (threadId: ThreadId) => Effect.Effect<BookRecord | null, BeadsError>;
+  /** Waits until nobody else does something with the book, and runs `begin` then. */
+  readonly send: (
+    book: BookRecord,
+    begin: Effect.Effect<unknown>,
+  ) => Effect.Effect<unknown, BeadsError>;
+}
+
+export const watch = Effect.fn("BeadsOccasions.watch")(function* ({
+  machineId,
+  books,
+  ofThread,
+  send,
+}: Occasions) {
   const hub = yield* MilestoneHub.MilestoneHub;
   const scope = yield* Effect.scope;
-  const machineId = yield* books.machineId;
   const waiting = new Set<BeadsBookId>();
 
   /** One that fails shows why on its page, and is tried again at the next occasion. */
-  const send = Effect.fn("BeadsOccasions.send")(function* ({ id }: BookRecord) {
-    if (waiting.has(id)) return;
-    waiting.add(id);
+  const queue = Effect.fnUntraced(function* (book: BookRecord) {
+    if (waiting.has(book.id)) return;
+    waiting.add(book.id);
     // Once it begins, what is written goes with the next one.
-    const begin = Effect.sync(() => waiting.delete(id));
-    yield* beads
-      .withBook(id, (book, folder) => Effect.andThen(begin, git.sync(book, folder, BeadsGit.quiet)))
-      .pipe(
-        Effect.catch(({ message }) =>
-          // Before it began, when the notes are not set up here.
-          Effect.andThen(begin, Effect.logDebug("notes were not sent", { id, message })),
-        ),
-        Effect.forkIn(scope),
-      );
+    const begin = Effect.sync(() => waiting.delete(book.id));
+    yield* send(book, begin).pipe(
+      Effect.catch(({ message }) =>
+        // It may have failed before it began.
+        Effect.andThen(begin, Effect.logDebug("notes were not sent", { id: book.id, message })),
+      ),
+      Effect.forkIn(scope),
+    );
   });
   const isSentBy = (book: BookRecord, occasion: BookRecord["send"]) =>
     book.place.kind === "git" &&
@@ -50,20 +61,20 @@ const start = Effect.gen(function* () {
   });
   yield* turns.pipe(
     Stream.runForEach(({ threadId }) =>
-      (threadId === null ? Effect.succeed(null) : books.ofThread(threadId)).pipe(
+      (threadId === null ? Effect.succeed(null) : ofThread(threadId)).pipe(
         Effect.flatMap((book) =>
-          book !== null && isSentBy(book, "turn") ? send(book) : Effect.void,
+          book !== null && isSentBy(book, "turn") ? queue(book) : Effect.void,
         ),
         Effect.catch(({ message }) => Effect.logDebug("no notes for a turn", { message })),
       ),
     ),
     forkParked,
   );
-  yield* books.all.pipe(
+  yield* books.pipe(
     Effect.flatMap((all) =>
       Effect.forEach(
         all.filter((book) => isSentBy(book, "tenMinutes")),
-        send,
+        queue,
         { discard: true },
       ),
     ),
@@ -73,4 +84,19 @@ const start = Effect.gen(function* () {
   );
 });
 
-export const layer = Layer.effectDiscard(start);
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const beads = yield* Beads.Beads;
+    const books = yield* BeadsBooks.BeadsBooks;
+    const git = yield* BeadsGit.BeadsGit;
+    yield* watch({
+      machineId: yield* books.machineId,
+      books: books.all,
+      ofThread: books.ofThread,
+      send: ({ id }, begin) =>
+        beads.withBook(id, (book, folder) =>
+          Effect.andThen(begin, git.sync(book, folder, BeadsGit.quiet)),
+        ),
+    });
+  }),
+);
