@@ -256,6 +256,7 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsMove", (it) =>
               seen: {},
               unsent: {},
               given: {},
+              owed: [],
             });
           // The process ends right after it noted this, or right before it noted that it was done.
           yield* Effect.ignore(

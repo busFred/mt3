@@ -166,13 +166,14 @@ export const makeMachine = Effect.fn(function* (shared?: World) {
       return NodeURL.pathToFileURL(folder).href;
     }),
   });
-  let id: EnvironmentId;
+  let id: EnvironmentId | undefined;
   const links: (typeof BeadsKeys.BeadsKeyLinks)["Service"] = {
     machines: Effect.sync(() => [...world.links.keys()].filter((machine) => machine !== id)),
     send: (machine, request) =>
       Effect.suspend((): Effect.Effect<BeadsKeys.KeySent> => {
         const receive = world.links.get(machine);
-        return receive === undefined
+        // As after a real start, when a machine knows its links a little later.
+        return receive === undefined || id === undefined
           ? Effect.succeed({ outcome: "unsent", reason: "unreachable" })
           : receive(id, request);
       }),
@@ -181,13 +182,14 @@ export const makeMachine = Effect.fn(function* (shared?: World) {
     Effect.gen(function* () {
       const keys = yield* BeadsKeys.BeadsKeys;
       const keeper = yield* BeadsKeeper.BeadsKeeper;
-      id = yield* (yield* BeadsBooks.BeadsBooks).machineId;
-      world.links.set(id, (from, request) =>
+      const machineId = yield* (yield* BeadsBooks.BeadsBooks).machineId;
+      id = machineId;
+      world.links.set(machineId, (from, request) =>
         request.kind === "want" || request.kind === "give"
           ? keys.receive(from, request)
           : keeper.receive(from, request),
       );
-      yield* Effect.addFinalizer(() => Effect.sync(() => world.links.delete(id)));
+      yield* Effect.addFinalizer(() => Effect.sync(() => world.links.delete(machineId)));
     }),
   ).pipe(
     Layer.provideMerge(BeadsLayer.layer),

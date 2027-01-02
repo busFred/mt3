@@ -19,6 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -85,6 +86,7 @@ export class BeadsMove extends Context.Service<
 
 /** So long an app may take to note the new place. Then the old one is used again. */
 const NOTING_TIME = "2 minutes";
+const ASK_AGAIN_AFTER = "1 minute";
 /** A server lets notes go that it hears nothing of for ten minutes. */
 const SAY_IT_MOVES = "2 minutes";
 /** bd itself waits five seconds each time. */
@@ -103,6 +105,13 @@ const Pending = Schema.Struct({
   move: Schema.String,
 });
 type Pending = typeof Pending.Type;
+/** What the keeper of a server still has to be told after a move that did not work out. */
+const Owed = Schema.Struct({
+  kind: Schema.Literals(["letGo", "takeBack"]),
+  book: BeadsBook,
+  move: Schema.String,
+});
+type Owed = typeof Owed.Type;
 const State = Schema.Struct({
   /** Moves that are not at their end, also after this server was stopped in the middle of one. */
   moves: Schema.Record(Schema.String, Pending),
@@ -116,9 +125,10 @@ const State = Schema.Struct({
     Schema.String,
     Schema.Struct({ entries: Schema.Array(Schema.String), facts: Schema.Array(Schema.String) }),
   ),
+  owed: Schema.Array(Owed),
 });
 type State = typeof State.Type;
-const NOTHING: State = { moves: {}, old: [], seen: {}, unsent: {}, given: {} };
+const NOTHING: State = { moves: {}, old: [], seen: {}, unsent: {}, given: {}, owed: [] };
 const NOT_GIVEN: State["given"][string] = { entries: [], facts: [] };
 const StateJson = Schema.fromJsonString(State);
 const decodeState = Schema.decodeEffect(StateJson);
@@ -174,6 +184,8 @@ const make = Effect.gen(function* () {
   const serverScope = yield* Effect.scope;
   const statePath = path.join(config.stateDir, "beads-moves.json");
   const writing = yield* Semaphore.make(1);
+  const asking = yield* Semaphore.make(1);
+  const askAgain = yield* Queue.sliding<void>(1);
 
   const readState = fs.exists(statePath).pipe(
     Effect.flatMap((isThere) =>
@@ -285,6 +297,27 @@ const make = Effect.gen(function* () {
     yield* bd.write({ folder: fresh, args: ["config", "set", "backup.enabled", "false"] });
   });
 
+  /** Whoever cannot be reached right now is asked again. */
+  const settleOwed: Effect.Effect<void, BeadsError> = Effect.gen(function* () {
+    for (const one of (yield* readState).owed) {
+      const { kind, book, move: name } = one;
+      const isDone = yield* (
+        kind === "letGo" ? servers.letGo(book, name, false) : servers.takeBack(book, name)
+      ).pipe(
+        Effect.as(true),
+        Effect.catch(({ message }) =>
+          Effect.as(Effect.logWarning("A server for notes waits for a word", { message }), false),
+        ),
+      );
+      if (!isDone) continue;
+      yield* changeState((state) => ({
+        ...state,
+        owed: state.owed.filter((other) => other.kind !== kind || other.move !== name),
+      }));
+    }
+    if ((yield* readState).owed.length > 0) yield* Queue.offer(askAgain, undefined);
+  }).pipe(asking.withPermits(1));
+
   /**
    * The state before the move, from wherever it stopped. Of what was made on a server only that goes away
    * which no app was told of: a machine may use it already once it was.
@@ -296,14 +329,19 @@ const make = Effect.gen(function* () {
         notePending(bookId, { ...pending, stage: next }),
       );
     }
-    if (from.place.kind === "server") {
-      // Out of reach right now, its keeper does it by itself a little later.
-      yield* servers.letGo(from, name, false).pipe(Effect.ignore({ log: true }));
-    }
     yield* letGo(folder);
-    if (made.place.kind === "server" && stage !== "done") {
-      yield* servers.takeBack(made, name).pipe(Effect.ignore({ log: true }));
-    }
+    yield* changeState((state) => ({
+      ...state,
+      owed: [
+        ...state.owed,
+        ...(from.place.kind === "server"
+          ? [{ kind: "letGo", book: from, move: name } as const]
+          : []),
+        ...(made.place.kind === "server" && stage !== "done" && !isSamePlace(from, made)
+          ? [{ kind: "takeBack", book: made, move: name } as const]
+          : []),
+      ],
+    }));
     for (const beside of [fresh, old]) {
       if (beside !== "") yield* Effect.ignore(removeBeside(beside), { log: true });
     }
@@ -363,7 +401,9 @@ const make = Effect.gen(function* () {
       Stream.runHead,
       Effect.timeoutOption(NOTING_TIME),
     );
-    yield* Option.isSome(noted) ? finish(bookId, pending) : takeBack(bookId, pending);
+    if (Option.isSome(noted)) return yield* finish(bookId, pending);
+    yield* takeBack(bookId, pending);
+    yield* settleOwed;
   }, Effect.scoped);
 
   const settleLater = (bookId: BeadsBookId, pending: Pending) =>
@@ -492,7 +532,9 @@ const make = Effect.gen(function* () {
       Effect.onError(() =>
         Effect.gen(function* () {
           const left = (yield* readState).moves[book.id];
-          if (left !== undefined) yield* takeBack(book.id, left);
+          if (left === undefined) return;
+          yield* takeBack(book.id, left);
+          yield* settleOwed;
         }).pipe(Effect.ignore({ log: true })),
       ),
     );
@@ -888,6 +930,14 @@ const make = Effect.gen(function* () {
 
   // Before anything is asked of a book.
   yield* recover;
+  // Another machine may take long to answer, and nothing here waits for it.
+  yield* settleOwed.pipe(
+    Effect.ignore({ log: true }),
+    Effect.andThen(Queue.take(askAgain)),
+    Effect.andThen(Effect.sleep(ASK_AGAIN_AFTER)),
+    Effect.forever,
+    Effect.forkScoped,
+  );
   const changes = yield* books.changes;
   yield* Stream.concat(Stream.make(undefined), changes).pipe(
     Stream.runForEach(() => followAll),

@@ -45,6 +45,7 @@ import * as BeadsKeys from "./BeadsKeys.ts";
 import * as BeadsSecrets from "./BeadsSecrets.ts";
 import * as Dolt from "./Dolt.ts";
 import * as DoltServer from "./DoltServer.ts";
+import { letMainCopy, onlyRead, withoutRules } from "./serverRules.ts";
 import { makeServerFolders } from "./serverFolders.ts";
 
 /** A book's database, and the move that asks. */
@@ -123,6 +124,7 @@ const Made = Schema.Struct({
   bookId: BeadsBookId,
   serverId: BeadsServerId,
   database: Schema.String,
+  move: Schema.String,
   /** The move did not work out. */
   isUnwanted: Schema.Boolean,
 });
@@ -154,18 +156,6 @@ const isIn = (book: Pick<BeadsBook, "place" | "database">, at: Omit<OnServer, "m
   book.place.kind === "server" &&
   book.place.serverId === at.serverId &&
   book.database === at.database;
-
-/* Dolt keeps who may write to which branch in a table that holds for every login, the main one too. */
-/** A name as its patterns have it, which Dolt notes in small letters. */
-const pattern = (name: string) => name.toLowerCase().replace(/[\\%_]/g, "\\$&");
-const rulesOf = (database: string) => `${Dolt.named(database)}.dolt_branch_control`;
-const onlyRead = (database: string) =>
-  `INSERT IGNORE INTO ${rulesOf(database)} VALUES (${Dolt.quoted(pattern(database))}, '%', '%', '%', 'read')`;
-/** The main login may copy a database, for which Dolt wants that it may write. */
-const letMainCopy = (database: string, user: string) =>
-  `INSERT IGNORE INTO ${rulesOf(database)} VALUES (${Dolt.quoted(pattern(database))}, '%', ${Dolt.quoted(user)}, '%', 'write')`;
-const withoutRules = (database: string, user?: string) =>
-  `DELETE FROM ${rulesOf(database)} WHERE \`database\` = ${Dolt.quoted(pattern(database))}${user === undefined ? "" : ` AND user = ${Dolt.quoted(user)}`}`;
 
 const make = Effect.gen(function* () {
   const books = yield* BeadsBooks.BeadsBooks;
@@ -270,7 +260,7 @@ const make = Effect.gen(function* () {
   const makeFrom = Effect.fn("BeadsKeeper.makeFrom")(function* (
     at: Omit<OnServer, "move">,
     prefix: string,
-    copy: string | null,
+    copy: { readonly folder: string; readonly move: string } | null,
   ) {
     const { serverId, database, bookId } = at;
     if (RESERVED.has(database)) {
@@ -303,7 +293,10 @@ const make = Effect.gen(function* () {
       made:
         copy === null
           ? made
-          : { ...made, [keyOf(at)]: { bookId, serverId, database, isUnwanted: false } },
+          : {
+              ...made,
+              [keyOf(at)]: { bookId, serverId, database, move: copy.move, isUnwanted: false },
+            },
     })).pipe(deciding.withPermits(1));
     const keeper = keys.keeperFolder(serverId, database);
     const login: BeadsSecrets.Login = { user: database, key: yield* secrets.newKey };
@@ -314,7 +307,7 @@ const make = Effect.gen(function* () {
         [
           copy === null
             ? `CREATE DATABASE ${Dolt.named(database)}`
-            : `CALL DOLT_BACKUP('restore', ${addressOf(copy)}, ${Dolt.quoted(database)})`,
+            : `CALL DOLT_BACKUP('restore', ${addressOf(copy.folder)}, ${Dolt.quoted(database)})`,
         ],
         { timeout: "10 minutes" },
       );
@@ -498,8 +491,7 @@ const make = Effect.gen(function* () {
       const one = made[keyOf(at)];
       return {
         held,
-        made:
-          one?.bookId === at.bookId ? { ...made, [keyOf(at)]: { ...one, isUnwanted: true } } : made,
+        made: one?.move === at.move ? { ...made, [keyOf(at)]: { ...one, isUnwanted: true } } : made,
       };
     }).pipe(deciding.withPermits(1));
     if (yield* settle) yield* Queue.offer(wake, undefined);
@@ -575,7 +567,7 @@ const make = Effect.gen(function* () {
     folder,
   ) {
     const keeper = yield* keeperOf(at.serverId);
-    if (keeper === null) return yield* makeFrom(at, prefix, folder);
+    if (keeper === null) return yield* makeFrom(at, prefix, { folder, move: at.move });
     const { bookId, move } = at;
     for (const { file, bytes } of yield* filesIn(folder)) {
       for (let done = 0; done < bytes;) {
@@ -627,9 +619,10 @@ const make = Effect.gen(function* () {
         );
         return done;
       case "bringIn": {
-        const { user, key } = yield* makeFrom(request, request.prefix, folder).pipe(
-          Effect.ensuring(clear),
-        );
+        const { user, key } = yield* makeFrom(request, request.prefix, {
+          folder,
+          move: request.move,
+        }).pipe(Effect.ensuring(clear));
         const sent = yield* links.send(from, { kind: "give", bookId: book.id, user, key });
         if (sent.outcome === "done") return done;
         yield* Effect.ignore(discard(request), { log: true });

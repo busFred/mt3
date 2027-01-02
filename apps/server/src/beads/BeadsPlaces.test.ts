@@ -5,10 +5,13 @@ import type { EverywhereSettings } from "@t3tools/contracts/everywhereSettings";
 import { beadsBookId, noteBook, noteServer } from "@t3tools/shared/beadsBooks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as Beads from "./Beads.ts";
@@ -68,6 +71,7 @@ const makeApp = (machines: ReadonlyArray<Running>) => {
     });
   return {
     write,
+    entries: () => everywhere,
     note: (book: BeadsBook) => write((entries, at) => noteBook(entries, book, at)),
     runServer: Effect.fn(function* ({ servers }: Running) {
       const input = { name: "Home", reach: "machine", copies: "none" } as const;
@@ -173,9 +177,6 @@ const goThrough = Effect.fn(function* (ways: ReadonlyArray<Way>) {
   assert.deepStrictEqual(last.entries.get(first), before);
   const commits = yield* commitsOf(laptop.machine, folder, first);
   assert.deepStrictEqual(commits.slice(-history.length), history);
-  yield* Effect.logInfo(
-    `COUNT ${mine.written.length} ${theirs.written.length} ${titles(last).length} ${mine.refused.length} ${theirs.refused.length} ${[...new Set(theirs.refused.map((x) => x.slice(0, 350)))].join("|")}`,
-  );
 }, Effect.scoped);
 
 /** Each runs programs for half a minute. */
@@ -200,6 +201,128 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("BeadsPlaces", (it) 
         ["laptop", "server", "first"],
         ["laptop", machine, "garden"],
       ]),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "lets everybody write again after the machine that moves, or the keeper, was stopped",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const world = yield* makeWorld();
+        const keeperMachine = yield* makeMachine(world);
+        const laptopMachine = yield* makeMachine(world);
+        const keeperScope = yield* Scope.make();
+        const keeper = yield* start(keeperMachine).pipe(Scope.provide(keeperScope));
+        const laptopScope = yield* Scope.make();
+        const laptop = yield* start(laptopMachine).pipe(Scope.provide(laptopScope));
+        const app = makeApp([keeper, laptop]);
+        const serverId = yield* app.runServer(keeper);
+        const place = { kind: "server", serverId } as const;
+        const { book } = yield* keeper.beads.setUp({ owner, ...names, place }, quiet);
+        yield* app.note(book);
+        yield* laptop.beads.connect(bookId, quiet);
+        const agents = [
+          { run: keeperMachine, folder: yield* keeper.folder },
+          { run: laptopMachine, folder: yield* laptop.folder },
+        ];
+        const write = Effect.forEach(agents, ({ run, folder }) =>
+          Effect.map(run.attempt(folder, ["create", "Water the beans"]), ({ isDone }) => isDone),
+        );
+        const writeAgain = write.pipe(Effect.repeat({ until: (all) => all.every((is) => is) }));
+        assert.deepStrictEqual(yield* write, [true, true]);
+
+        // The one that moves ends in the middle of the copying.
+        yield* laptop.servers.hold(book, "first");
+        assert.deepStrictEqual(yield* write, [false, false]);
+        assert.match(yield* keeperMachine.run(agents[0]!.folder, ["list"]), /Water the beans/);
+        yield* Scope.close(laptopScope, Exit.void);
+        const beside = { folder: agents[1]!.folder, old: "", fresh: "", from: book, made: book };
+        const stopped = { stage: "copying", ...beside, keepsOld: true, move: "first" };
+        const state = { old: [], seen: {}, unsent: {}, given: {}, owed: [] };
+        yield* fs.writeFileString(
+          laptopMachine.at("t3", "userdata", "beads-moves.json"),
+          JSON.stringify({ ...state, moves: { [bookId]: stopped } }),
+        );
+        const back = yield* start(laptopMachine);
+        yield* back.settings.updateSettings({ everywhere: app.entries() });
+        yield* writeAgain;
+
+        // The keeper ends. Nobody gets in between as long as the other one goes on moving.
+        yield* back.servers.hold(book, "second");
+        yield* Scope.close(keeperScope, Exit.void);
+        const restart = Effect.gen(function* () {
+          const again = yield* start(keeperMachine);
+          yield* again.settings.updateSettings({ everywhere: app.entries() });
+          const changes = yield* again.books.changes;
+          yield* Stream.concat(Stream.make(undefined), changes).pipe(
+            Stream.mapEffect(() => Effect.isSuccess(again.servers.state(serverId))),
+            Stream.filter((isUp) => isUp),
+            Stream.runHead,
+          );
+          return again;
+        });
+        yield* Effect.gen(function* () {
+          yield* restart;
+          assert.deepStrictEqual(yield* write, [false, false]);
+          yield* back.servers.keepHolding(book, "second");
+        }).pipe(Effect.scoped);
+
+        // It was off for so long that nobody can be at work any more.
+        const heldPath = keeperMachine.at("t3", "userdata", "beads-server", "moves.json");
+        const held = yield* fs.readFileString(heldPath);
+        yield* fs.writeFileString(heldPath, held.replace(/"until":\d+/, '"until":1'));
+        yield* restart;
+        yield* writeAgain;
+        const late = yield* Effect.flip(back.servers.keepHolding(book, "second"));
+        assert.match(late.message, /let the notes go meanwhile/);
+      }).pipe(Effect.scoped),
+    together,
+  );
+
+  it.effect.skipIf(!canServe)(
+    "leaves nothing on a server of notes that arrived damaged there",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld();
+        const keeper = yield* start(yield* makeMachine(world));
+        const laptop = yield* start(yield* makeMachine(world));
+        const app = makeApp([keeper, laptop]);
+        const serverId = yield* app.runServer(keeper);
+        const { book } = yield* laptop.beads.setUp({ owner, ...names, place: machine }, quiet);
+        yield* app.note(book);
+        const folder = yield* laptop.folder;
+        const { run, notes } = laptop.machine;
+        yield* run(folder, ["create", "Lost on the way", "--id", "garden-lost"]);
+        const before = yield* notes(folder);
+
+        const keeperId = yield* keeper.books.machineId;
+        const receive = world.links.get(keeperId)!;
+        const { at, run: runThere } = keeper.machine;
+        world.links.set(keeperId, (from, request) =>
+          receive(from, request).pipe(
+            Effect.tap(() =>
+              request.kind === "bringIn"
+                ? runThere(at("t3", "userdata", "beads-server", "books", serverId, "first"), [
+                    "delete",
+                    "garden-lost",
+                    "--force",
+                  ])
+                : Effect.void,
+            ),
+          ),
+        );
+        const place = { kind: "server", serverId } as const;
+        const { message } = yield* Effect.flip(
+          laptop.beads.withBook(bookId, (now) =>
+            laptop.mover.move(now, { place, database: "first", old: "delete" }, quiet),
+          ),
+        );
+        assert.match(message, /garden-lost did not arrive the same/);
+        assert.deepStrictEqual((yield* keeper.servers.state(serverId)).databases, []);
+        assert.deepStrictEqual(yield* notes(folder), before);
+        yield* run(folder, ["create", "Goes on"]);
+      }).pipe(Effect.scoped),
     together,
   );
 });
